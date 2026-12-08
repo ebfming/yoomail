@@ -1072,6 +1072,8 @@
         "These reminders are rendered by YooMail itself and do not affect other Nextcloud apps.": "这些提醒由 YooMail 自身渲染，不会影响其他 Nextcloud 应用。",
         "Show a new mail marker on the YooMail top app icon": "在 YooMail 顶部应用图标上显示新邮件标记",
         "The marker is scoped to this Nextcloud site and clears when you open YooMail.": "该标记仅作用于当前 Nextcloud 站点，并会在打开 YooMail 后清除。",
+        "Show new mail in the Nextcloud notification bell": "在 Nextcloud 通知铃铛中显示新邮件",
+        "Uses Nextcloud's built-in notifications. Dismissing the notification does not mark the email as read.": "使用 Nextcloud 自带通知。删除通知不会将邮件标记为已读。",
         "This browser does not support native notifications.": "当前浏览器不支持原生通知。",
         "Browser notification permission: granted": "浏览器通知权限：已允许",
         "Browser notification permission: denied": "浏览器通知权限：已拒绝",

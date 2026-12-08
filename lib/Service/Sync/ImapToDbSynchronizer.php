@@ -17,6 +17,7 @@ use OCA\YooMail\Account;
 use OCA\YooMail\AppInfo\Application;
 use OCA\YooMail\Contracts\IMailManager;
 use OCA\YooMail\Db\Mailbox;
+use OCA\YooMail\Notification\MailEventDispatcher;
 use OCA\YooMail\Service\MessageBodyStorage;
 use OCA\YooMail\Db\MailboxMapper;
 use OCA\YooMail\Db\MessageMapper as DatabaseMessageMapper;
@@ -83,6 +84,7 @@ class ImapToDbSynchronizer {
 	private TagMapper $tagMapper;
 	private NewMessagesClassifier $newMessagesClassifier;
 	private MessageBodyStorage $bodyStorage;
+	private MailEventDispatcher $mailEventDispatcher;
 
 	public function __construct(DatabaseMessageMapper $dbMapper,
 		IMAPClientFactory $clientFactory,
@@ -97,6 +99,7 @@ class ImapToDbSynchronizer {
 		TagMapper $tagMapper,
 		NewMessagesClassifier $newMessagesClassifier,
 		MessageBodyStorage $bodyStorage,
+		MailEventDispatcher $mailEventDispatcher,
 		private IConfig $config) {
 		$this->dbMapper = $dbMapper;
 		$this->clientFactory = $clientFactory;
@@ -110,6 +113,7 @@ class ImapToDbSynchronizer {
 		$this->tagMapper = $tagMapper;
 		$this->newMessagesClassifier = $newMessagesClassifier;
 		$this->bodyStorage = $bodyStorage;
+		$this->mailEventDispatcher = $mailEventDispatcher;
 	}
 
 	/**
@@ -609,12 +613,26 @@ class ImapToDbSynchronizer {
 			$perf->step('get changed messages via Horde');
 
 			$permflagsEnabled = $this->mailManager->isPermflagsEnabled($client, $account, $mailbox->getName());
+			$changedMessages = $response->getChangedMessages();
 
-			foreach (array_chunk($response->getChangedMessages(), 500) as $chunk) {
+			foreach (array_chunk($changedMessages, 500) as $chunk) {
 				$this->dbMapper->updateBulk($account, $permflagsEnabled, ...array_map(static fn (IMAPMessage $imapMessage) => $imapMessage->toDbMessage($mailbox->getId(), $account->getMailAccount()), $chunk));
 			}
 			$perf->step('persist changed messages');
-			$changedMessageUids = array_map(static fn (IMAPMessage $imapMessage): int => $imapMessage->getUid(), $response->getChangedMessages());
+			$changedMessageUids = array_map(static fn (IMAPMessage $imapMessage): int => $imapMessage->getUid(), $changedMessages);
+
+			if (($mailbox->isInbox() || $mailbox->isSpecialUse('inbox'))
+				&& $this->mailEventDispatcher->isEnabledForUser($account->getUserId())) {
+				foreach ($changedMessages as $changedMessage) {
+					if (($changedMessage->getFlags()['seen'] ?? false) === true) {
+						$this->mailEventDispatcher->messageRead(
+							$account->getUserId(),
+							$mailbox->getId(),
+							$changedMessage->getUid(),
+						);
+					}
+				}
+			}
 
 			// If a list of UIDs was *provided* (as opposed to loaded from the DB,
 			// we can not assume that all changes were detected, hence this is kinda
@@ -640,6 +658,17 @@ class ImapToDbSynchronizer {
 			);
 			$perf->step('get vanished messages via Horde');
 			$vanishedUids = $response->getVanishedMessageUids();
+
+			if (($mailbox->isInbox() || $mailbox->isSpecialUse('inbox'))
+				&& $this->mailEventDispatcher->isEnabledForUser($account->getUserId())) {
+				foreach ($vanishedUids as $vanishedUid) {
+					$this->mailEventDispatcher->messageDeleted(
+						$account->getUserId(),
+						$mailbox->getId(),
+						$vanishedUid,
+					);
+				}
+			}
 
 			if ($this->shouldSyncServerDeleteToLocal()) {
 				$vanishedMessageIds = $this->dbMapper->findIdsForUids($mailbox, $vanishedUids);

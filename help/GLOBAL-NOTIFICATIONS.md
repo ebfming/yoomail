@@ -21,10 +21,20 @@ This document records the current global notification implementation for `b-2026
 - Sound notification for new mail, send success, and send failure.
 - YooMail toast in the bottom-right corner.
 - Top app icon marker in the Nextcloud header.
+- Nextcloud notification bell (server-side, off by default).
 
 The top app icon marker is intentionally a dot marker, not a numeric unread badge. This avoids a second unread-count source of truth and keeps the feature stable. The marker is cleared when the INBOX unread count reaches zero, for example after the message was read on another device, and is reconciled with the current unread state when a page loads.
 
+The Nextcloud notification bell channel is off by default and can be enabled with the other personal notification settings. When enabled, new mail appears in the Nextcloud notification center. The notification is removed when the mail is read or deleted. Dismissing a notification only removes the notification and does not mark the mail as read.
+
 ## Runtime Design
+
+Notification code is split into a mail-event layer and independent channel modules:
+
+- The mail-event layer normalizes new-mail, read, and deleted events, deduplicates them, and broadcasts state changes across tabs.
+- The channel layer contains sound, top app icon, toast, native browser notification, and Nextcloud notification modules. Each channel renders independently.
+- When any channel reports a read/delete state change, the other channels close the matching reminder or update the unread state.
+- Dismissing a notification only closes that notification and never changes the mail's read state.
 
 - `lib/Listener/GlobalNotifierAssetsListener.php` injects `yoomail-site-runtime-v5` on authenticated user pages.
 - The same listener provides the `notification-unread-by-account` initial state (INBOX unread counts per account) so the marker can be reconciled on page load.

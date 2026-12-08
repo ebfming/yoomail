@@ -1,248 +1,56 @@
+/**
+ * SPDX-FileCopyrightText: 2026 TigerSprite Team
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * YooMail page event source.
+ *
+ * This file no longer renders sounds, toasts, or native notifications. It only
+ * detects mail/send events in the page and forwards them to the shared
+ * notification runtime, where each channel is implemented independently.
+ */
 (function() {
 	'use strict'
 
-	function init() {
-		const appId = 'yoomail'
-		const stateLoader = window.OCP?.InitialState
-		const defaultSettings = {
-			nativeNewMail: false,
-			soundEnabled: true,
-			toastEnabled: true,
-			soundNewMail: true,
-			soundSendSuccess: true,
-			soundSendFail: true,
-		}
-		let settings = Object.assign({}, defaultSettings, stateLoader?.loadState?.(appId, 'notification-settings', {}) || {})
-		const audioUrls = stateLoader?.loadState?.(appId, 'notification-audio-urls', {}) || {}
-
-		if (!document.body) {
-			return
-		}
-
-		const toastHost = document.createElement('div')
-		toastHost.id = 'yoomail-notification-toast-host'
-		document.body.appendChild(toastHost)
-
-		const requestToken = OC.requestToken || document.head.getAttribute('data-requesttoken') || ''
-		const audioCache = {}
-		const recentMessageIds = new Map()
-
-		function applySettings(nextSettings) {
-			if (nextSettings && typeof nextSettings === 'object') {
-				settings = Object.assign({}, defaultSettings, settings, nextSettings)
-			}
-		}
-
-		function refreshSettings() {
-			if (typeof fetch !== 'function') {
-				return
-			}
-
-			fetch(OC.generateUrl(`/apps/${appId}/api/settings/notifications`), {
-				method: 'GET',
-				headers: {
-					'Accept': 'application/json',
-					'X-Requested-With': 'XMLHttpRequest',
-					'requesttoken': requestToken,
-				},
-				credentials: 'same-origin',
-			}).then(function(response) {
-				if (!response.ok) {
-					return null
-				}
-				return response.json()
-			}).then(function(nextSettings) {
-				applySettings(nextSettings)
-			}).catch(function() {})
-		}
-
-		function tOrFallback(text, replacements) {
-			try {
-				return t(appId, text, replacements)
-			} catch (error) {
-				return text
-			}
-		}
-
-		function createToast(title, body, onClick) {
-			if (!settings.toastEnabled) {
-				return
-			}
-
-			const toast = document.createElement('div')
-			toast.className = 'yoomail-notification-toast'
-			toast.innerHTML = `
-			<button class="yoomail-notification-toast__close" type="button" aria-label="Close">&times;</button>
-			<div class="yoomail-notification-toast__title"></div>
-			<div class="yoomail-notification-toast__body"></div>
-		`
-			toast.querySelector('.yoomail-notification-toast__title').textContent = title
-			toast.querySelector('.yoomail-notification-toast__body').textContent = body
-			toast.addEventListener('click', function() {
-				if (typeof onClick === 'function') {
-					onClick()
-				}
-				toast.remove()
-			})
-			let autoHideTimer = null
-			const dismissToast = function() {
-				if (autoHideTimer !== null) {
-					window.clearTimeout(autoHideTimer)
-					autoHideTimer = null
-				}
-				toast.classList.remove('yoomail-notification-toast--visible')
-				window.setTimeout(function() { toast.remove() }, 180)
-			}
-			toast.querySelector('.yoomail-notification-toast__close').addEventListener('click', function(event) {
-				event.stopPropagation()
-				dismissToast()
-			})
-			toastHost.appendChild(toast)
-			window.setTimeout(function() {
-				toast.classList.add('yoomail-notification-toast--visible')
-			}, 10)
-			autoHideTimer = window.setTimeout(dismissToast, 10000)
-		}
-
-	function buildThreadUrl(mailboxId, messageId) {
-		return OC.generateUrl(`/apps/${appId}/box/${mailboxId}/thread/${messageId}`)
+	function appApi() {
+		return window.OCA?.YooMailGlobalNotifier || null
 	}
 
-	function playSound(kind) {
-		if (!settings.soundEnabled) {
-			return
-		}
-
-		if (kind === 'newMail' && !settings.soundNewMail) {
-			return
-		}
-		if (kind === 'sendSuccess' && !settings.soundSendSuccess) {
-			return
-		}
-		if (kind === 'sendFail' && !settings.soundSendFail) {
-			return
-		}
-
-		const url = audioUrls[kind]
-		if (!url) {
-			return
-		}
-
-		if (!audioCache[kind]) {
-			audioCache[kind] = new Audio(url)
-			audioCache[kind].preload = 'auto'
-		}
-
-		const audio = audioCache[kind].cloneNode()
-		audio.volume = 1
-		const result = audio.play()
-		if (result && typeof result.catch === 'function') {
-			result.catch(function() {})
-		}
+	function getStore() {
+		return window.OCA?.YooMailRealtime?.getMainStore?.() || null
 	}
 
-	function showNativeNotification(title, body, onClick) {
-		if (!settings.nativeNewMail || !('Notification' in window) || Notification.permission !== 'granted') {
+	function accountIdForMailbox(mailboxId) {
+		const id = Number(mailboxId)
+		if (!Number.isFinite(id)) {
+			return undefined
+		}
+
+		return getStore()?.getMailbox?.(id)?.accountId
+	}
+
+	function isInboxMessage(message) {
+		const mailboxId = Number(message?.mailboxId)
+		if (!Number.isFinite(mailboxId)) {
+			return false
+		}
+
+		return getStore()?.getMailbox?.(mailboxId)?.specialRole === 'inbox'
+	}
+
+	function handleNewMail(detail) {
+		const messages = Array.isArray(detail?.messages) ? detail.messages : []
+		const inboxMessages = messages.filter(isInboxMessage)
+		if (inboxMessages.length === 0) {
 			return
 		}
 
-		if (!document.hidden) {
-			return
-		}
-
-		const notification = new Notification(title, {
-			body: body,
-			tag: 'yoomail-new-mail',
+		const mailboxId = Number(detail?.mailboxId ?? inboxMessages[0]?.mailboxId)
+		const accountId = detail?.accountId ?? accountIdForMailbox(mailboxId)
+		appApi()?.notifyNewMail?.(inboxMessages, {
+			source: 'page',
+			accountId,
+			mailboxId,
 		})
-		notification.onclick = function() {
-			window.focus()
-			if (typeof onClick === 'function') {
-				onClick()
-			}
-		}
-		window.setTimeout(function() {
-			notification.close()
-		}, 8000)
-	}
-
-		function handleNewMail(detail) {
-			const notifierStatus = window.OCA?.YooMailGlobalNotifier?.getStatus?.()
-			const leaderSocketOpen = notifierStatus?.leaderSocketOpen === true
-				|| notifierStatus?.leader?.socketOpen === true
-			const leaderActive = Number(notifierStatus?.leader?.expiresAt || 0) > Date.now()
-			if (notifierStatus?.initialized && !notifierStatus.ownsLeader && leaderActive && leaderSocketOpen) {
-				// Another tab owns a connected realtime leader and will notify
-				// (or broadcast the toast). Avoid a second sound here.
-				return
-			}
-
-			const messages = Array.isArray(detail?.messages) ? detail.messages : []
-			const claimNewMailMessages = window.OCA?.YooMailGlobalNotifier?.claimNewMailMessages
-			const claimNewMail = window.OCA?.YooMailGlobalNotifier?.claimNewMail
-			let messagesToNotify = messages
-
-			if (typeof claimNewMailMessages === 'function') {
-				messagesToNotify = claimNewMailMessages(messages)
-			} else {
-				if (typeof claimNewMail === 'function' && !claimNewMail(messages)) {
-					return
-				}
-
-				// Fallback for pages where the global notifier runtime is unavailable.
-				messagesToNotify = messages.filter(function(message) {
-					const id = Number(message?.databaseId)
-					if (!Number.isFinite(id)) {
-						return true
-					}
-
-					if (recentMessageIds.has(id)) {
-						return false
-					}
-
-					recentMessageIds.set(id, Date.now())
-					window.setTimeout(function() {
-						recentMessageIds.delete(id)
-					}, 20000)
-					return true
-				})
-			}
-			if (messagesToNotify.length === 0) {
-				return
-			}
-
-			const first = messagesToNotify[0]
-			const sender = first?.from?.[0]?.label || first?.from?.[0]?.email || tOrFallback('Unknown sender')
-			const subject = first?.subject || tOrFallback('(No subject)')
-			const messageCount = messagesToNotify.length
-			const title = messageCount > 1
-				? tOrFallback('You have {count} new emails', { count: messageCount })
-				: tOrFallback('New mail from {sender}', { sender: sender })
-			const body = messageCount > 1
-				? subject
-				: `${sender} · ${subject}`
-			const openMessage = function() {
-				const mailboxId = Number(first?.mailboxId)
-				const messageId = Number(first?.databaseId)
-				if (Number.isFinite(mailboxId) && Number.isFinite(messageId)) {
-					window.location.href = buildThreadUrl(mailboxId, messageId)
-				}
-			}
-
-			createToast(title, body, openMessage)
-			showNativeNotification(title, body, openMessage)
-			playSound('newMail')
-		}
-
-	function handleSendSuccess(detail) {
-		const subject = detail?.subject || tOrFallback('Your message was sent successfully')
-		createToast(tOrFallback('Message sent'), subject)
-		playSound('sendSuccess')
-	}
-
-	function handleSendFail(detail) {
-		const subject = detail?.subject || tOrFallback('YooMail could not send this message')
-		createToast(tOrFallback('Message sending failed'), subject)
-		playSound('sendFail')
 	}
 
 	function parseRequestBody(body) {
@@ -274,10 +82,10 @@
 		return parsedBody?.subject || parsedBody?.data?.subject || ''
 	}
 
-		function detectTrackedRequest(method, url, body) {
-			const normalizedMethod = String(method || 'GET').toUpperCase()
-			const normalizedUrl = String(url || '')
-			const subject = readRequestSubject(body)
+	function detectTrackedRequest(method, url, body) {
+		const normalizedMethod = String(method || 'GET').toUpperCase()
+		const normalizedUrl = String(url || '')
+		const subject = readRequestSubject(body)
 
 		if (normalizedMethod === 'POST' && (
 			/\/apps\/yoomail\/api\/messages(?:\?|$)/.test(normalizedUrl)
@@ -285,75 +93,110 @@
 		)) {
 			return {
 				type: 'send',
-				subject: subject,
+				subject,
 			}
 		}
 
-			if (normalizedMethod === 'POST' && /\/apps\/yoomail\/api\/outbox\/\d+(?:\?|$)/.test(normalizedUrl)) {
-				return {
-					type: 'outbox-send',
-					subject: subject,
-				}
+		if (normalizedMethod === 'POST' && /\/apps\/yoomail\/api\/outbox\/\d+(?:\?|$)/.test(normalizedUrl)) {
+			return {
+				type: 'outbox-send',
+				subject,
 			}
-
-			if (normalizedMethod === 'POST' && /\/apps\/yoomail\/api\/mailboxes\/\d+\/sync(?:\?|$)/.test(normalizedUrl)) {
-				const parsedBody = parseRequestBody(body)
-				return {
-					type: 'mail-sync',
-					init: parsedBody?.init === true,
-				}
-			}
-
-			return null
 		}
 
-		function readNewMessagesFromPayload(payload) {
-			const messages = Array.isArray(payload?.newMessages)
-				? payload.newMessages
-				: Array.isArray(payload?.data?.newMessages)
-					? payload.data.newMessages
-					: []
-
-			return messages
-		}
-
-		function isInboxMessage(message) {
-			const mailboxId = Number(message?.mailboxId)
-			if (!Number.isFinite(mailboxId)) {
-				return false
+		const syncMatch = normalizedUrl.match(/\/apps\/yoomail\/api\/mailboxes\/(\d+)\/sync(?:\?|$)/)
+		if (normalizedMethod === 'POST' && syncMatch) {
+			const parsedBody = parseRequestBody(body)
+			return {
+				type: 'mail-sync',
+				mailboxId: Number(syncMatch[1]),
+				init: parsedBody?.init === true,
 			}
-
-			const store = window.OCA?.YooMailRealtime?.getMainStore?.()
-			const mailbox = store?.getMailbox?.(mailboxId)
-			return mailbox?.specialRole === 'inbox'
 		}
 
-		function reportTrackedResult(meta, status, payload) {
-			if (!meta) {
+		return null
+	}
+
+	function readNewMessagesFromPayload(payload) {
+		return Array.isArray(payload?.newMessages)
+			? payload.newMessages
+			: Array.isArray(payload?.data?.newMessages)
+				? payload.data.newMessages
+				: []
+	}
+
+	function messageKeys(message, mailboxId) {
+		const keys = []
+		const resolvedMailboxId = message?.mailboxId ?? mailboxId ?? 'mailbox'
+		if (message?.messageId) {
+			keys.push(`mid:${message.messageId}`)
+		}
+		if (message?.databaseId) {
+			keys.push(`${resolvedMailboxId}:${message.databaseId}`)
+		}
+		if (message?.uid) {
+			keys.push(`${resolvedMailboxId}:${message.uid}`)
+		}
+		return keys
+	}
+
+	function collectStateKeys(payload, mailboxId) {
+		const changed = Array.isArray(payload?.changedMessages) ? payload.changedMessages : []
+		const vanished = Array.isArray(payload?.vanishedMessages) ? payload.vanishedMessages : []
+		const keys = []
+
+		for (const message of changed) {
+			if (message?.flags?.seen) {
+				keys.push(...messageKeys(message, mailboxId))
+			}
+		}
+
+		for (const id of vanished) {
+			keys.push(`${mailboxId}:${id}`)
+		}
+
+		return [...new Set(keys.filter(Boolean))]
+	}
+
+	function reportTrackedResult(meta, status, payload) {
+		if (!meta) {
+			return
+		}
+
+		if (meta.type === 'mail-sync' && status === 200) {
+			// An initial sync can return the whole mailbox as "new" relative
+			// to the empty client cache. Those are old messages, not new mail.
+			if (meta.init) {
 				return
 			}
 
-			if (meta.type === 'mail-sync' && status === 200) {
-				// An initial sync can return the whole mailbox as "new" relative
-				// to the empty client cache. Those are old messages, not new mail.
-				if (meta.init) {
-					return
-				}
-
-				const messages = readNewMessagesFromPayload(payload)
-				if (messages.length > 0 && messages.some(isInboxMessage)) {
-					handleNewMail({ messages: messages })
-				}
-				return
+			const messages = readNewMessagesFromPayload(payload)
+			if (messages.length > 0 && messages.some(isInboxMessage)) {
+				handleNewMail({
+					messages,
+					mailboxId: meta.mailboxId,
+					accountId: accountIdForMailbox(meta.mailboxId),
+				})
 			}
 
-			if ((meta.type === 'send' || meta.type === 'outbox-send') && (status === 200 || status === 202)) {
-				handleSendSuccess({ subject: meta.subject })
+			const stateKeys = collectStateKeys(payload, meta.mailboxId)
+			if (stateKeys.length > 0) {
+				appApi()?.notifyMailState?.({
+					keys: stateKeys,
+					accountId: accountIdForMailbox(meta.mailboxId),
+					unread: payload?.stats?.unread ?? payload?.data?.stats?.unread,
+				})
+			}
+			return
+		}
+
+		if ((meta.type === 'send' || meta.type === 'outbox-send') && (status === 200 || status === 202)) {
+			appApi()?.notifySendSuccess?.(meta.subject)
 			return
 		}
 
 		if ((meta.type === 'send' || meta.type === 'outbox-send') && status >= 400) {
-			handleSendFail({ subject: meta.subject })
+			appApi()?.notifySendFail?.(meta.subject)
 		}
 	}
 
@@ -366,8 +209,7 @@
 		window.fetch = function(input, init) {
 			const url = typeof input === 'string' ? input : input?.url
 			const method = init?.method || input?.method || 'GET'
-			const body = init?.body
-			const meta = detectTrackedRequest(method, url, body)
+			const meta = detectTrackedRequest(method, url, init?.body)
 
 			return originalFetch(input, init).then(function(response) {
 				if (meta?.type === 'mail-sync') {
@@ -380,7 +222,7 @@
 				return response
 			}).catch(function(error) {
 				if (meta) {
-					handleSendFail({ subject: meta.subject })
+					appApi()?.notifySendFail?.(meta.subject)
 				}
 				throw error
 			})
@@ -427,97 +269,10 @@
 		window.XMLHttpRequest.prototype.__yoomailNotificationsPatched = true
 	}
 
-		function unlockAudio() {
-		window.removeEventListener('pointerdown', unlockAudio)
-		window.removeEventListener('keydown', unlockAudio)
-		}
-
-	toastHost.innerHTML = `
-		<style>
-			#yoomail-notification-toast-host {
-				position: fixed;
-				right: 20px;
-				bottom: 20px;
-				z-index: 99999;
-				display: flex;
-				flex-direction: column;
-				gap: 12px;
-				pointer-events: none;
-				}
-				.yoomail-notification-toast {
-					position: relative;
-					width: min(400px, calc(100vw - 32px));
-					padding: 16px 18px 16px 20px;
-					border: 1px solid var(--color-border);
-					border-inline-start: 4px solid var(--color-primary-element);
-					border-radius: var(--border-radius-large, 14px);
-					background: var(--color-main-background);
-					color: var(--color-main-text);
-					text-align: left;
-					box-shadow: 0 16px 44px rgba(0, 0, 0, 0.22);
-					transform: translateY(12px);
-					opacity: 0;
-					transition: transform 160ms ease, opacity 160ms ease;
-					pointer-events: auto;
-					cursor: pointer;
-					overflow: hidden;
-				}
-				.yoomail-notification-toast--visible {
-					transform: translateY(0);
-					opacity: 1;
-				}
-				.yoomail-notification-toast__title {
-					color: var(--color-main-text);
-					font-size: 15px;
-					font-weight: 700;
-					line-height: 1.35;
-					margin-bottom: 6px;
-				}
-				.yoomail-notification-toast__close {
-					position: absolute;
-					top: 4px;
-					right: 6px;
-					border: none;
-					background: transparent;
-					color: var(--color-text-maxcontrast);
-					font-size: 16px;
-					line-height: 1;
-					padding: 4px 7px;
-					cursor: pointer;
-					border-radius: var(--border-radius-small, 6px);
-					z-index: 1;
-				}
-				.yoomail-notification-toast__close:hover {
-					background: var(--color-background-hover);
-					color: var(--color-main-text);
-				}
-				.yoomail-notification-toast__body {
-					color: var(--color-main-text);
-					font-size: 14px;
-					line-height: 1.5;
-				}
-			</style>
-	`
-
-		window.addEventListener('pointerdown', unlockAudio, { once: true })
-		window.addEventListener('keydown', unlockAudio, { once: true })
-		window.addEventListener('storage', function(event) {
-			if (event.key !== 'yoomail-notification-settings-updated' || !event.newValue) {
-				return
-			}
-
-			try {
-				const payload = JSON.parse(event.newValue)
-				applySettings(payload?.settings)
-			} catch (error) {
-			}
-		})
+	function init() {
 		window.addEventListener('yoomail:new-mail', function(event) {
 			handleNewMail(event.detail)
 		})
-
-		refreshSettings()
-		window.setInterval(refreshSettings, 15000)
 		patchFetch()
 		patchXhr()
 	}

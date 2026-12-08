@@ -10,20 +10,34 @@ declare(strict_types=1);
 namespace OCA\YooMail\Notification;
 
 use OCA\YooMail\AppInfo\Application;
+use OCA\YooMail\Contracts\IMailManager;
+use OCA\YooMail\Service\NextcloudNotificationService;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IURLGenerator;
 use OCP\L10N\IFactory;
+use OCP\Notification\AlreadyProcessedException;
 use OCP\Notification\INotification;
 use OCP\Notification\INotifier;
 use OCP\Notification\UnknownNotificationException;
 
+/**
+ * Prepares YooMail notifications for the Nextcloud notification center.
+ *
+ * @version b-2026.12.08
+ */
 class Notifier implements INotifier {
 	private IFactory $factory;
 	private IURLGenerator $url;
+	private IMailManager $mailManager;
 
-	public function __construct(IFactory $factory,
-		IURLGenerator $url) {
+	public function __construct(
+		IFactory $factory,
+		IURLGenerator $url,
+		IMailManager $mailManager,
+	) {
 		$this->factory = $factory;
 		$this->url = $url;
+		$this->mailManager = $mailManager;
 	}
 
 	#[\Override]
@@ -37,7 +51,7 @@ class Notifier implements INotifier {
 	 */
 	#[\Override]
 	public function getName(): string {
-		return $this->factory->get(Application::APP_ID)->t('Mail');
+		return $this->factory->get(Application::APP_ID)->t('YooMail');
 	}
 
 
@@ -124,6 +138,52 @@ class Notifier implements INotifier {
 				}
 
 				break;
+			case NextcloudNotificationService::SUBJECT_NEW_MAIL:
+				$parameters = $notification->getSubjectParameters();
+				$messageId = (int)($parameters['messageId'] ?? 0);
+				if ($messageId <= 0) {
+					throw new AlreadyProcessedException();
+				}
+
+				try {
+					$message = $this->mailManager->getMessage(
+						$notification->getUser(),
+						$messageId,
+					);
+				} catch (DoesNotExistException) {
+					throw new AlreadyProcessedException();
+				}
+
+				$from = $message->getFrom()->first();
+				$sender = $from?->getLabel() ?: ($from?->getEmail() ?: $l->t('Unknown sender'));
+				$subject = $message->getSubject();
+				if ($subject === null || trim($subject) === '') {
+					$subject = $l->t('(No subject)');
+				}
+
+				$notification->setRichSubject(
+					$l->t('New mail from {sender}'),
+					[
+						'sender' => [
+							'type' => 'highlight',
+							'id' => (string)$message->getId(),
+							'name' => $sender,
+						],
+					]
+				);
+				$notification->setParsedMessage($subject);
+				$notification->setLink(
+					$this->url->linkToRouteAbsolute('yoomail.page.thread', [
+						'mailboxId' => $message->getMailboxId(),
+						'id' => $message->getId(),
+					])
+				);
+				$notification->setIcon(
+					$this->url->getAbsoluteURL(
+						$this->url->linkTo(Application::APP_ID, 'img/yoomail.svg')
+					)
+				);
+				return $notification;
 			default:
 				throw new UnknownNotificationException();
 		}

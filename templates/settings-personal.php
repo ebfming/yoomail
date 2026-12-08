@@ -62,6 +62,12 @@
 		<p class="settings-hint yoomail-setting-copy"><?php p($l->t('The marker is scoped to this Nextcloud site and clears when you open YooMail.')); ?></p>
 	</div>
 
+	<div class="yoomail-settings-group">
+		<input type="checkbox" class="checkbox" id="ym-nextcloud-notification-enabled" <?php if (!empty($_['notificationData']['settings']['nextcloudNotificationEnabled'])) { echo 'checked'; } ?>>
+		<label class="yoomail-checkbox-label" for="ym-nextcloud-notification-enabled"><?php p($l->t('Show new mail in the Nextcloud notification bell')); ?></label>
+		<p class="settings-hint yoomail-setting-copy"><?php p($l->t('Uses Nextcloud\'s built-in notifications. Dismissing the notification does not mark the email as read.')); ?></p>
+	</div>
+
 	<div class="yoomail-setting-actions">
 		<button type="button" class="button primary" id="ym-save-notification-settings"><?php p($l->t('Save')); ?></button>
 	</div>

@@ -13,12 +13,18 @@ use OCA\YooMail\AppInfo\Application;
 use OCP\IConfig;
 use OCP\IURLGenerator;
 
+/**
+ * Stores per-user preferences for the YooMail notification channels.
+ *
+ * @version b-2026.12.08
+ */
 class NotificationSettingsService {
 	private const DEFAULTS = [
 		'nativeNewMail' => '0',
 		'soundEnabled' => '1',
 		'toastEnabled' => '1',
 		'topAppIconEnabled' => '1',
+		'nextcloudNotificationEnabled' => '0',
 		'soundNewMail' => '1',
 		'soundSendSuccess' => '1',
 		'soundSendFail' => '1',
@@ -36,6 +42,7 @@ class NotificationSettingsService {
 			'soundEnabled' => $this->getSwitch($userId, 'notification_sound_enabled', self::DEFAULTS['soundEnabled']),
 			'toastEnabled' => $this->getSwitch($userId, 'notification_toast_enabled', self::DEFAULTS['toastEnabled']),
 			'topAppIconEnabled' => $this->getSwitch($userId, 'notification_top_app_icon_enabled', self::DEFAULTS['topAppIconEnabled']),
+			'nextcloudNotificationEnabled' => $this->getSwitch($userId, 'notification_nextcloud_enabled', self::DEFAULTS['nextcloudNotificationEnabled']),
 			'soundNewMail' => $this->getSwitch($userId, 'notification_sound_new_mail', self::DEFAULTS['soundNewMail']),
 			'soundSendSuccess' => $this->getSwitch($userId, 'notification_sound_send_success', self::DEFAULTS['soundSendSuccess']),
 			'soundSendFail' => $this->getSwitch($userId, 'notification_sound_send_fail', self::DEFAULTS['soundSendFail']),
@@ -48,6 +55,7 @@ class NotificationSettingsService {
 			'soundEnabled' => $this->readSwitchValue($settings, 'soundEnabled', self::DEFAULTS['soundEnabled']),
 			'toastEnabled' => $this->readSwitchValue($settings, 'toastEnabled', self::DEFAULTS['toastEnabled']),
 			'topAppIconEnabled' => $this->readSwitchValue($settings, 'topAppIconEnabled', self::DEFAULTS['topAppIconEnabled']),
+			'nextcloudNotificationEnabled' => $this->readSwitchValue($settings, 'nextcloudNotificationEnabled', self::DEFAULTS['nextcloudNotificationEnabled']),
 			'soundNewMail' => $this->readSwitchValue($settings, 'soundNewMail', self::DEFAULTS['soundNewMail']),
 			'soundSendSuccess' => $this->readSwitchValue($settings, 'soundSendSuccess', self::DEFAULTS['soundSendSuccess']),
 			'soundSendFail' => $this->readSwitchValue($settings, 'soundSendFail', self::DEFAULTS['soundSendFail']),
@@ -57,11 +65,23 @@ class NotificationSettingsService {
 		$this->config->setUserValue($userId, Application::APP_ID, 'notification_sound_enabled', $values['soundEnabled']);
 		$this->config->setUserValue($userId, Application::APP_ID, 'notification_toast_enabled', $values['toastEnabled']);
 		$this->config->setUserValue($userId, Application::APP_ID, 'notification_top_app_icon_enabled', $values['topAppIconEnabled']);
+		$this->config->setUserValue($userId, Application::APP_ID, 'notification_nextcloud_enabled', $values['nextcloudNotificationEnabled']);
 		$this->config->setUserValue($userId, Application::APP_ID, 'notification_sound_new_mail', $values['soundNewMail']);
 		$this->config->setUserValue($userId, Application::APP_ID, 'notification_sound_send_success', $values['soundSendSuccess']);
 		$this->config->setUserValue($userId, Application::APP_ID, 'notification_sound_send_fail', $values['soundSendFail']);
 
 		return $this->getUserSettings($userId);
+	}
+
+	/**
+	 * Whether the user wants new mail in the Nextcloud notification bell.
+	 */
+	public function isNextcloudNotificationEnabled(string $userId): bool {
+		return $this->getSwitch(
+			$userId,
+			'notification_nextcloud_enabled',
+			self::DEFAULTS['nextcloudNotificationEnabled']
+		);
 	}
 
 	public function getAudioUrls(): array {

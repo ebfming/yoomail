@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\YooMail\Controller;
 
 use OCA\YooMail\AppInfo\Application;
+use OCA\YooMail\Notification\MailEventDispatcher;
 use OCA\YooMail\Service\NotificationSettingsService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -24,6 +25,7 @@ class NotificationSettingsController extends Controller {
 		IRequest $request,
 		private ?string $userId,
 		private NotificationSettingsService $notificationSettingsService,
+		private MailEventDispatcher $mailEventDispatcher,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -65,10 +67,13 @@ class NotificationSettingsController extends Controller {
 		}
 
 		$data = $this->readJsonOrRequestParams();
+		$settings = $this->notificationSettingsService->updateUserSettings($this->userId, $data);
 
-		return new JSONResponse(
-			$this->notificationSettingsService->updateUserSettings($this->userId, $data)
-		);
+		if (!($settings['nextcloudNotificationEnabled'] ?? false)) {
+			$this->mailEventDispatcher->allNewMailProcessed($this->userId);
+		}
+
+		return new JSONResponse($settings);
 	}
 
 	private function readJsonOrRequestParams(): array {

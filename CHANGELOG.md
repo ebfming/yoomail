@@ -12,6 +12,21 @@ All releases in this repository currently build on top of upstream
 
 ## [0.3.0] - 2026-12-08
 
+### Added
+
+- Added an optional Nextcloud notification bell channel for new mail. It is
+  configured together with the other personal notification channels and is
+  disabled by default. Notifications are removed when the mail is read or
+  deleted; dismissing a notification does not mark the mail as read.
+
+### Changed
+
+- Refactored notification handling into a shared mail-event layer (new mail,
+  read, deleted) and independent sound, top app icon, toast, native browser,
+  and Nextcloud notification channels. Read/delete changes now close the
+  matching reminders on the other channels; dismissing a notification still
+  does not change the mail state.
+
 ### Fixed
 
 - Persisted newly sent messages into the local Sent cache immediately after a
