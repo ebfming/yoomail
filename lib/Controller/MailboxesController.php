@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace OCA\YooMail\Controller;
 
 use Horde_Imap_Client;
+use Horde_Imap_Client_Exception;
 use OCA\YooMail\AppInfo\Application;
 use OCA\YooMail\Contracts\IMailManager;
 use OCA\YooMail\Contracts\IMailSearch;
@@ -35,6 +36,8 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\IRequest;
 use OCP\IL10N;
+use Psr\Log\LoggerInterface;
+use Throwable;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class MailboxesController extends Controller {
@@ -55,6 +58,7 @@ class MailboxesController extends Controller {
 		private readonly ITimeFactory $timeFactory,
 		DelegationService $delegationService,
 		private readonly IL10N $l10n,
+		private readonly LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 
@@ -89,7 +93,21 @@ class MailboxesController extends Controller {
 		}
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 
-		$mailboxes = $this->mailManager->getMailboxes($account, $forceSync);
+		try {
+			$mailboxes = $this->mailManager->getMailboxes($account, $forceSync);
+		} catch (ServiceException|Horde_Imap_Client_Exception $e) {
+			if ($this->isAuthenticationFailure($e)) {
+				$this->logger->warning('Mail server authentication failed while loading mailboxes', [
+					'exception' => $e,
+					'accountId' => $account->getId(),
+					'userId' => $account->getUserId(),
+				]);
+				return $this->authenticationErrorResponse($account);
+			}
+
+			throw $e;
+		}
+
 		return new JSONResponse([
 			'id' => $accountId,
 			'email' => $account->getEmail(),
@@ -213,9 +231,55 @@ class MailboxesController extends Controller {
 			return new JSONResponse([], Http::STATUS_PRECONDITION_REQUIRED);
 		} catch (IncompleteSyncException $e) {
 			return \OCA\YooMail\Http\JsonResponse::fail([], Http::STATUS_ACCEPTED);
+		} catch (ServiceException|Horde_Imap_Client_Exception $e) {
+			if ($this->isAuthenticationFailure($e)) {
+				$this->logger->warning('Mail server authentication failed while synchronizing mailbox', [
+					'exception' => $e,
+					'accountId' => $account->getId(),
+					'userId' => $account->getUserId(),
+					'mailboxId' => $mailbox->getId(),
+				]);
+				return $this->authenticationErrorResponse($account);
+			}
+
+			throw $e;
 		}
 
 		return new JSONResponse($syncResponse);
+	}
+
+	private function authenticationErrorResponse(\OCA\YooMail\Account $account): \OCA\YooMail\Http\JsonResponse {
+		return \OCA\YooMail\Http\JsonResponse::error(
+			$this->l10n->t(
+				'Could not connect to the mail server for %1$s: authentication failed. Please check the account password or app password.',
+				[$account->getEmail()]
+			),
+			Http::STATUS_SERVICE_UNAVAILABLE,
+			[
+				'type' => 'mail_authentication_failed',
+				'accountId' => $account->getId(),
+			]
+		);
+	}
+
+	private function isAuthenticationFailure(Throwable $exception): bool {
+		for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+			if (!($current instanceof Horde_Imap_Client_Exception)) {
+				continue;
+			}
+
+			if ($current->getCode() === Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED) {
+				return true;
+			}
+
+			$message = strtolower($current->getMessage());
+			if (str_contains($message, 'authentication failed')
+				|| str_contains($message, 'denied authentication')) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

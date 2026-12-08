@@ -44,6 +44,7 @@ import IconRefresh from 'vue-material-design-icons/Refresh.vue'
 import logger from '../logger.js'
 import { PRIORITY_INBOX_ID } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
+import { showMailSyncError } from '../util/mailSyncError.js'
 
 export default {
 	name: 'NewMessageButtonHeader',
@@ -87,11 +88,13 @@ export default {
 				return
 			}
 			this.refreshing = true
+			let envelopeSyncAttempted = false
 			try {
 				const currentMailbox = this.currentMailbox
 				if (currentMailbox.isUnified) {
 					const accounts = this.mainStore.getAccounts.filter((account) => !account.isUnified)
 					await Promise.all(accounts.map((account) => this.mainStore.syncMailboxesForAccount(account)))
+					envelopeSyncAttempted = true
 					await this.mainStore.syncInboxes({ repairVanished: true })
 					logger.debug('Unified mailbox is syncing')
 					return
@@ -113,13 +116,18 @@ export default {
 					})
 					return
 				}
+				envelopeSyncAttempted = true
 				await this.mainStore.syncEnvelopes({
 					mailboxId: synchronizedMailbox.databaseId,
 					repairVanished: true,
+					forceErrorToast: true,
 				})
 				logger.debug('Current folder is sync\'ing ')
 			} catch (error) {
 				logger.error('could not sync current folder', { error })
+				if (!envelopeSyncAttempted) {
+					showMailSyncError(error, { force: true })
+				}
 			} finally {
 				this.refreshing = false
 			}

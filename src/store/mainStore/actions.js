@@ -116,6 +116,9 @@ import {
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
+import { messageKeys } from '../../notification/mailEvents.js'
+import { showMailSyncError } from '../../util/mailSyncError.js'
+import { retryRequest } from '../../util/retry.js'
 import { normalizedEnvelopeListId } from '../../util/normalization.js'
 import {
 	getPrioritySearchQueries,
@@ -142,6 +145,27 @@ import useOutboxStore from '../outboxStore.js'
  */
 
 const sliceToPage = slice(0, PAGE_SIZE)
+
+/**
+ * Push an optimistic mail-state change to the notification runtime so the top
+ * icon, toast and native notification surfaces react immediately.
+ */
+function notifyMailState(envelope, mailbox, unread) {
+	if (!envelope) {
+		return
+	}
+
+	const keys = messageKeys(envelope)
+	if (keys.length === 0) {
+		return
+	}
+
+	window.OCA?.YooMailGlobalNotifier?.notifyMailState?.({
+		keys,
+		accountId: envelope.accountId ?? mailbox?.accountId,
+		unread,
+	})
+}
 
 const findIndividualMailboxes = curry((getMailboxes, specialRole) => pipe(
 	filter(complement(prop('isUnified'))),
@@ -930,6 +954,7 @@ export default function mainStoreActions() {
 			init = false,
 			lockedRetries = 4,
 			repairVanished = false,
+			forceErrorToast = false,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				logger.debug(`starting mailbox sync of ${mailboxId} (${query})`)
@@ -956,6 +981,7 @@ export default function mainStoreActions() {
 								query,
 								init,
 								repairVanished,
+								forceErrorToast,
 							})))))
 				} else if (mailbox.isPriorityInbox && query === undefined) {
 					return Promise.all(getPrioritySearchQueries().map((query) => {
@@ -969,6 +995,7 @@ export default function mainStoreActions() {
 									query,
 									init,
 									repairVanished,
+									forceErrorToast,
 								})))))
 					}))
 				}
@@ -991,6 +1018,7 @@ export default function mainStoreActions() {
 										init,
 										lockedRetries: lockedRetries - 1,
 										repairVanished,
+										forceErrorToast,
 									}))
 								}
 
@@ -1043,6 +1071,7 @@ export default function mainStoreActions() {
 									query,
 									init,
 									repairVanished,
+									forceErrorToast,
 								})
 							},
 							[MailboxLockedError.getName()]: (error) => {
@@ -1057,14 +1086,16 @@ export default function mainStoreActions() {
 									query,
 									init,
 									repairVanished,
+									forceErrorToast,
 								}))
 							},
 							[MailboxNotCachedError.getName()]: (error) => {
 								logger.info('Sync failed because the mailbox is not cached yet', { error, mailboxId, query, init })
 								throw error
 							},
-							default(error) {
+							default: (error) => {
 								logger.error('Could not sync envelopes: ' + error.message, { error })
+								showMailSyncError(error, { force: forceErrorToast })
 								throw error
 							},
 						})
@@ -1386,10 +1417,19 @@ export default function mainStoreActions() {
 		},
 		async deleteMessage({ id }) {
 			return handleHttpAuthErrors(async () => {
+				const envelope = this.getEnvelope(id)
+				const mailboxId = envelope?.mailboxId
+				const mailbox = mailboxId != null ? this.getMailbox(mailboxId) : undefined
+				const unreadBefore = mailbox?.unread
+
 				this.removeEnvelopeMutation({ id })
+				notifyMailState(envelope, mailbox, mailbox?.unread)
 
 				try {
-					const response = await deleteMessage(id)
+					const response = await retryRequest(
+						() => deleteMessage(id),
+						{ attempts: 3, delays: [500, 1500] },
+					)
 					this.removeMessageMutation({ id })
 					logger.debug('message removed')
 					return {
@@ -1397,10 +1437,13 @@ export default function mainStoreActions() {
 						message: response?.data?.message,
 					}
 				} catch (err) {
-					logger.error('could not delete message', { error: err })
-					const envelope = this.getEnvelope(id)
+					logger.error('could not delete message after retries', { error: err })
 					if (envelope) {
 						this.addEnvelopesMutation({ envelopes: [envelope] })
+						if (mailboxId != null && typeof unreadBefore === 'number') {
+							this.setMailboxUnreadCountMutation({ id: mailboxId, unread: unreadBefore })
+						}
+						notifyMailState(envelope, mailbox, unreadBefore)
 					} else {
 						logger.error('could not find envelope', { id })
 					}
@@ -1634,10 +1677,17 @@ export default function mainStoreActions() {
 		},
 		async deleteThread({ envelope }) {
 			return handleHttpAuthErrors(async () => {
+				const mailbox = this.getMailbox(envelope.mailboxId)
+				const unreadBefore = mailbox?.unread
+
 				this.removeEnvelopeMutation({ id: envelope.databaseId })
+				notifyMailState(envelope, mailbox, mailbox?.unread)
 
 				try {
-					const response = await ThreadService.deleteThread(envelope.databaseId)
+					const response = await retryRequest(
+						() => ThreadService.deleteThread(envelope.databaseId),
+						{ attempts: 3, delays: [500, 1500] },
+					)
 					logger.debug('thread removed')
 					return {
 						remoteMissing: response?.data?.remoteMissing === true,
@@ -1645,7 +1695,11 @@ export default function mainStoreActions() {
 					}
 				} catch (e) {
 					this.addEnvelopesMutation({ envelopes: [envelope] })
-					logger.error('could not delete thread', { error: e })
+					if (typeof unreadBefore === 'number') {
+						this.setMailboxUnreadCountMutation({ id: envelope.mailboxId, unread: unreadBefore })
+					}
+					notifyMailState(envelope, mailbox, unreadBefore)
+					logger.error('could not delete thread after retries', { error: e })
 					throw e
 				}
 			})

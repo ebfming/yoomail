@@ -180,7 +180,7 @@ class Notifier implements INotifier {
 				);
 				$notification->setIcon(
 					$this->url->getAbsoluteURL(
-						$this->url->linkTo(Application::APP_ID, 'img/yoomail.svg')
+						$this->url->linkTo(Application::APP_ID, 'img/yoomail-notification.svg')
 					)
 				);
 				return $notification;

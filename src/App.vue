@@ -16,6 +16,7 @@ import { matchError } from './errors/match.js'
 import initAfterAppCreation from './init.js'
 import logger from './logger.js'
 import useMainStore from './store/mainStore.js'
+import { showMailSyncError } from './util/mailSyncError.js'
 
 export default {
 	name: 'App',
@@ -88,6 +89,7 @@ export default {
 						},
 						default(error) {
 							logger.error('Background sync failed: ' + error.message, { error })
+							showMailSyncError(error)
 						},
 					})
 				} finally {

@@ -17,8 +17,11 @@ final class MailboxStats implements JsonSerializable {
 	private int $unread;
 
 	public function __construct(int $total, int $unread) {
-		$this->total = $total;
-		$this->unread = $unread;
+		$this->total = max(0, $total);
+		// UNSEEN can never exceed the number of messages in a mailbox. Some
+		// servers return an inconsistent value, so clamp it instead of showing
+		// an impossible unread badge.
+		$this->unread = max(0, min($unread, $this->total));
 	}
 
 	public function getTotal(): int {

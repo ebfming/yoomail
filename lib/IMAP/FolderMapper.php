@@ -147,7 +147,20 @@ class FolderMapper {
 		try {
 			$status = $client->status($mailbox, Horde_Imap_Client::STATUS_MESSAGES | Horde_Imap_Client::STATUS_UNSEEN);
 			if (isset($status['messages'], $status['unseen'])) {
-				return new MailboxStats($status['messages'], $status['unseen']);
+				$total = (int)$status['messages'];
+				$unseen = (int)$status['unseen'];
+
+				// Some servers (observed with Tencent ExMail/QQ Mail) return
+				// an impossible STATUS UNSEEN that is larger than the mailbox
+				// size, e.g. messages=0, unseen=1. Different sync paths then
+				// alternate between the server value and the local database,
+				// making unread badges flicker. Ask the server for the actual
+				// unseen UIDs and clamp as a last resort.
+				if ($unseen > $total) {
+					$unseen = $this->countUnseenMessages($client, $mailbox, $total, $unseen);
+				}
+
+				return new MailboxStats($total, $unseen);
 			}
 		} catch (Horde_Imap_Client_Exception $e) {
 			$this->logger->debug('Unable to fetch status for mailbox ' . $mailbox, [
@@ -155,6 +168,37 @@ class FolderMapper {
 			]);
 		}
 		return null;
+	}
+
+	/**
+	 * Re-count unseen messages when the server reports an impossible value.
+	 *
+	 * @param Horde_Imap_Client_Socket $client
+	 * @param string $mailbox
+	 * @param int $total
+	 * @param int $reportedUnseen
+	 * @return int
+	 */
+	private function countUnseenMessages(Horde_Imap_Client_Socket $client, string $mailbox, int $total, int $reportedUnseen): int {
+		try {
+			$query = new \Horde_Imap_Client_Search_Query();
+			$query->flag('unseen', true);
+			$result = $client->search($mailbox, $query, [
+				'results' => [
+					Horde_Imap_Client::SEARCH_RESULTS_COUNT,
+				],
+			]);
+
+			if (isset($result['count'])) {
+				return min((int)$result['count'], $total);
+			}
+		} catch (Horde_Imap_Client_Exception $e) {
+			$this->logger->debug('Unable to verify inconsistent unseen count for mailbox ' . $mailbox, [
+				'exception' => $e,
+			]);
+		}
+
+		return min($reportedUnseen, $total);
 	}
 
 	/**

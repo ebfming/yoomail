@@ -19,8 +19,11 @@
 </template>
 
 <script>
+import { showError } from '@nextcloud/dialogs'
+import { translate as t } from '@nextcloud/l10n'
 import { NcContent } from '@nextcloud/vue'
 import { mapState, mapStores } from 'pinia'
+import { defineAsyncComponent } from 'vue'
 import ComposerSessionIndicator from '../components/ComposerSessionIndicator.vue'
 import MailboxThread from '../components/MailboxThread.vue'
 import Navigation from '../components/Navigation.vue'
@@ -31,13 +34,30 @@ import useMainStore from '../store/mainStore.js'
 
 import '../../css/mail.scss'
 
+const NewMessageModal = defineAsyncComponent({
+	loader: () => import(/* webpackChunkName: "new-message-modal" */ '../components/NewMessageModal.vue'),
+	onError(error, retry, fail, attempts) {
+		// A deploy can replace the lazy chunk while a page is still open. Retry
+		// a few times to recover from transient asset errors, then tell the
+		// user instead of leaving a composer session that cannot be opened.
+		if (attempts <= 2) {
+			retry()
+			return
+		}
+
+		logger.error('Could not load the message composer', { error })
+		showError(t('yoomail', 'Could not load the message composer. Please reload the page.'))
+		fail()
+	},
+})
+
 export default {
 	name: 'Home',
 	components: {
 		NcContent,
 		MailboxThread,
 		Navigation,
-		NewMessageModal: () => import(/* webpackChunkName: "new-message-modal" */ '../components/NewMessageModal.vue'),
+		NewMessageModal,
 		Outbox,
 		ComposerSessionIndicator,
 	},
@@ -170,7 +190,16 @@ export default {
 		},
 
 		async onCloseMessageModal() {
-			await this.$refs.newMessageModal.onClose()
+			const modal = this.$refs.newMessageModal
+			if (!modal) {
+				// The lazy composer chunk failed to load or has not mounted yet.
+				// Close the broken session instead of throwing on a missing ref.
+				logger.error('The message composer is not available; closing the composer session')
+				this.mainStore.stopComposerSessionMutation()
+				return
+			}
+
+			await modal.onClose()
 		},
 	},
 }

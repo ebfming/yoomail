@@ -29,6 +29,24 @@ All releases in this repository currently build on top of upstream
 
 ### Fixed
 
+- Composer modal load failures no longer throw when the close or maximize
+  action is used; the session now closes cleanly and the user gets a reload
+  hint if the lazy chunk cannot be loaded.
+- Deleting a message now removes its unread badge immediately, retries
+  transient failures, and restores the badge with an error toast if all
+  attempts fail. Delete attempts also clear the Nextcloud, top icon, toast,
+  and native notification surfaces for that mail; a failed delete does not
+  re-announce the same mail.
+- Deduplicated bottom-right new-mail toasts across realtime and mailbox-sync
+  sources by claiming every available message identifier.
+- Use a dedicated high-contrast YooMail icon for Nextcloud notifications.
+- Fixed unread badges that flickered when an IMAP server reported an
+  impossible `UNSEEN` count (more unread messages than the mailbox total).
+  Inconsistent server values are now verified with `SEARCH UNSEEN` and
+  clamped to the mailbox size.
+- Added a visible error toast when mailbox synchronization fails. IMAP
+  authentication failures now return a clear message asking the user to check
+  the account password or app password instead of the generic "Server error".
 - Persisted newly sent messages into the local Sent cache immediately after a
   successful copy to the IMAP Sent mailbox, instead of waiting for the next
   background or realtime mailbox sync.

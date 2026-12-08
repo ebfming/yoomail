@@ -76,30 +76,34 @@ export function messageKey(message) {
 	return messageKeys(message)[0] || ''
 }
 
-function claimMessageKey(key, now, ttl) {
+function isClaimed(key, now) {
 	const memoryExpiresAt = memoryClaims.get(key)
 	if (memoryExpiresAt && memoryExpiresAt > now) {
-		return false
+		return true
 	}
 
 	const stored = readJson(key)
 	if (stored?.expiresAt && Number(stored.expiresAt) > now) {
 		memoryClaims.set(key, Number(stored.expiresAt))
-		return false
+		return true
 	}
 
 	if (stored) {
 		removeStorage(key)
 	}
 
-	const expiresAt = now + ttl
-	memoryClaims.set(key, expiresAt)
-	writeJson(key, {
-		tabId: TAB_ID,
-		expiresAt,
-	})
+	return false
+}
 
-	return true
+function markClaimed(keys, now, ttl) {
+	const expiresAt = now + ttl
+	for (const key of keys) {
+		memoryClaims.set(key, expiresAt)
+		writeJson(key, {
+			tabId: TAB_ID,
+			expiresAt,
+		})
+	}
 }
 
 /**
@@ -126,13 +130,23 @@ export function claimMessages(messages, prefix, ttl = MESSAGE_CLAIM_TTL_MS) {
 			return false
 		}
 
-		const key = messageKey(message)
-		if (key === '') {
+		// Claim all stable identifiers for this message. Different event
+		// sources may provide different subsets (Message-ID, database id, UID),
+		// so checking all of them prevents the same mail from being notified
+		// again when another source uses another identifier.
+		const parts = messageKeys(message)
+		if (parts.length === 0) {
 			// Without a stable identifier we cannot deduplicate; still notify.
 			return true
 		}
 
-		return claimMessageKey(`${prefix}${key}`, now, ttl)
+		const keys = parts.map((part) => `${prefix}${part}`)
+		if (keys.some((key) => isClaimed(key, now))) {
+			return false
+		}
+
+		markClaimed(keys, now, ttl)
+		return true
 	})
 }
 

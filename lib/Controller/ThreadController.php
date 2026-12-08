@@ -15,6 +15,7 @@ use OCA\YooMail\Exception\RemoteMessageMissingException;
 use OCA\YooMail\Exception\ServiceException;
 use OCA\YooMail\Http\JsonResponse as YooMailJsonResponse;
 use OCA\YooMail\Http\TrapError;
+use OCA\YooMail\Notification\MailEventDispatcher;
 use OCA\YooMail\Service\AccountService;
 use OCA\YooMail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\YooMail\Service\DelegationService;
@@ -50,7 +51,8 @@ class ThreadController extends Controller {
 		AiIntegrationsService $aiIntergrationsService,
 		LoggerInterface $logger,
 		DelegationService $delegationService,
-		IL10N $l10n) {
+		IL10N $l10n,
+		private MailEventDispatcher $mailEventDispatcher) {
 		parent::__construct($appName, $request);
 		$this->currentUserId = $userId;
 		$this->accountService = $accountService;
@@ -251,6 +253,28 @@ class ThreadController extends Controller {
 		if ($threadRootId === null) {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
+
+		// The user acted on this thread, so drop its notifications even if the
+		// remote delete later fails. This avoids repeating the same reminders.
+		try {
+			$threadMessages = $this->mailManager->getThread($account, $threadRootId);
+			if ($threadMessages === []) {
+				$threadMessages = [$message];
+			}
+			foreach ($threadMessages as $threadMessage) {
+				$this->mailEventDispatcher->messageDeleted(
+					$effectiveUserId,
+					$threadMessage->getMailboxId(),
+					$threadMessage->getUid(),
+				);
+			}
+		} catch (Throwable $e) {
+			$this->logger->warning('Could not clear Nextcloud notifications before deleting thread', [
+				'exception' => $e,
+				'messageId' => $id,
+			]);
+		}
+
 		try {
 			$this->mailManager->deleteThread(
 				$account,

@@ -28,6 +28,7 @@ use OCA\YooMail\Http\HtmlResponse;
 use OCA\YooMail\Http\TrapError;
 use OCA\YooMail\IMAP\IMAPClientFactory;
 use OCA\YooMail\Model\SmimeData;
+use OCA\YooMail\Notification\MailEventDispatcher;
 use OCA\YooMail\Service\AccountService;
 use OCA\YooMail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\YooMail\Service\DelegationService;
@@ -107,6 +108,7 @@ class MessagesController extends Controller {
 		private ICacheFactory $cacheFactory,
 		DelegationService $delegationService,
 		private MessageBodyStorage $bodyStorage,
+		private MailEventDispatcher $mailEventDispatcher,
 	) {
 		parent::__construct($appName, $request);
 		$this->accountService = $accountService;
@@ -1079,6 +1081,22 @@ class MessagesController extends Controller {
 		}
 
 		$this->logger->debug("deleting message <$id>");
+
+		// The user acted on this mail, so drop its notification even if the
+		// remote delete later fails. This avoids the same mail being announced
+		// again by the notification channels.
+		try {
+			$this->mailEventDispatcher->messageDeleted(
+				$effectiveUserId,
+				$mailbox->getId(),
+				$message->getUid(),
+			);
+		} catch (Throwable $e) {
+			$this->logger->warning('Could not clear Nextcloud notification before deleting message', [
+				'exception' => $e,
+				'messageId' => $id,
+			]);
+		}
 
 		try {
 			$this->mailManager->deleteMessage(

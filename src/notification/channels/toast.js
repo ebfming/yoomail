@@ -4,8 +4,10 @@
  */
 
 export function createToastChannel({ getSettings }) {
+	const TOAST_DEDUP_MS = 15000
 	let toastHost = null
 	const visibleToasts = new Map()
+	const recentMessageKeys = new Map()
 
 	function ensureHost() {
 		if (toastHost !== null || !document.body) {
@@ -96,6 +98,24 @@ export function createToastChannel({ getSettings }) {
 	function show({ title, body, messageKeys = [], onClick }) {
 		if (!getSettings().toastEnabled) {
 			return
+		}
+
+		const now = Date.now()
+		for (const [key, expiresAt] of recentMessageKeys.entries()) {
+			if (expiresAt <= now) {
+				recentMessageKeys.delete(key)
+			}
+		}
+
+		const keys = messageKeys.filter(Boolean)
+		if (keys.length > 0) {
+			const freshKeys = keys.filter((key) => !(recentMessageKeys.get(key) > now))
+			if (freshKeys.length === 0) {
+				return
+			}
+			for (const key of keys) {
+				recentMessageKeys.set(key, now + TOAST_DEDUP_MS)
+			}
 		}
 
 		const host = ensureHost()

@@ -181,7 +181,7 @@ class Mailbox extends Entity implements JsonSerializable {
 			'specialRole' => $specialUse[0] ?? 0,
 			'mailboxes' => [],
 			'syncInBackground' => ($this->getSyncInBackground() === true),
-			'unread' => $this->unseen,
+			'unread' => max(0, min((int)$this->unseen, (int)$this->messages)),
 			'myAcls' => $this->myAcls,
 			'shared' => $this->shared === true,
 			'cacheBuster' => $this->getCacheBuster(),
