@@ -10,6 +10,12 @@ All releases in this repository currently build on top of upstream
 
 ## [Unreleased]
 
+### Fixed
+
+- Persisted newly sent messages into the local Sent cache immediately after a
+  successful copy to the IMAP Sent mailbox, instead of waiting for the next
+  background or realtime mailbox sync.
+
 ## [0.2.0] - 2026-09-06
 
 ### Added
