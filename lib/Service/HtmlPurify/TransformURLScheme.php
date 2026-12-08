@@ -86,7 +86,7 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 			return $uri;
 		}
 
-		$proxyUrl = $this->urlGenerator->linkToRoute('mail.proxy.proxy', [
+		$proxyUrl = $this->urlGenerator->linkToRoute('yoomail.proxy.proxy', [
 			'id' => $this->messageId,
 			'hmac' => $this->hmacGenerator->generate($this->messageId, $originalURL),
 			'src' => $originalURL

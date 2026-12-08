@@ -15,6 +15,7 @@ use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IConfig;
 use OCP\IRequest;
+use OCP\IURLGenerator;
 
 /**
  * Issues a short-lived HMAC-signed token that the frontend uses to
@@ -29,15 +30,18 @@ use OCP\IRequest;
  */
 class RealtimeController extends Controller {
 	private IConfig $config;
+	private IURLGenerator $urlGenerator;
 	private ?string $userId;
 
 	public function __construct(
 		IRequest $request,
 		IConfig $config,
+		IURLGenerator $urlGenerator,
 		?string $userId,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 		$this->config = $config;
+		$this->urlGenerator = $urlGenerator;
 		$this->userId = $userId;
 	}
 
@@ -65,9 +69,19 @@ class RealtimeController extends Controller {
 		// or fall back to the configured public URL.
 		$publicUrl = $this->config->getAppValue('yoomail', 'realtime_ws_public_url', '');
 		if ($publicUrl === '') {
-			$scheme = $this->request->getServerProtocol() === 'https' ? 'wss' : 'ws';
-			$host = $this->request->getServerHost();
-			$wsUrl = "{$scheme}://{$host}/yoomail-ws";
+			// Derive the host from Nextcloud's configured URL instead of the
+			// request Host header. A spoofed Host header must not be able to
+			// make the browser send its realtime token to another server.
+			$baseUrl = $this->urlGenerator->getAbsoluteURL('');
+			$baseScheme = parse_url($baseUrl, PHP_URL_SCHEME);
+			$host = parse_url($baseUrl, PHP_URL_HOST);
+			$port = parse_url($baseUrl, PHP_URL_PORT);
+			if (!is_string($host) || $host === '') {
+				return new JSONResponse(['error' => 'realtime host unavailable'], 503);
+			}
+			$scheme = $baseScheme === 'https' ? 'wss' : 'ws';
+			$hostWithPort = $port !== null ? $host . ':' . $port : $host;
+			$wsUrl = "{$scheme}://{$hostWithPort}/yoomail-ws";
 		} else {
 			$wsUrl = $publicUrl;
 		}

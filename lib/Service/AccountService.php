@@ -58,6 +58,7 @@ class AccountService {
 		private readonly IConfig $config,
 		private readonly ITimeFactory $timeFactory,
 		private DelegationMapper $delegationMapper,
+		private MessageBodyStorage $bodyStorage,
 	) {
 		$this->mapper = $mapper;
 		$this->aliasesService = $aliasesService;
@@ -159,6 +160,7 @@ class AccountService {
 		}
 		$this->aliasesService->deleteAll($accountId);
 		$this->mapper->delete($mailAccount);
+		$this->bodyStorage->clearAccount($accountId);
 
 		// Invalidate cache to ensure deleted account is not included
 		// in subsequent `findByUserId` and `findByUserIdAndAddress` calls
@@ -178,6 +180,7 @@ class AccountService {
 		}
 		$this->aliasesService->deleteAll($accountId);
 		$this->mapper->delete($mailAccount);
+		$this->bodyStorage->clearAccount($accountId);
 
 		// Invalidate cache to ensure deleted account is not included
 		// in subsequent `findByUserId` and `findByUserIdAndAddress` calls

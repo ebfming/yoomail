@@ -317,6 +317,8 @@
         "Quick action executed": "快捷操作已执行",
         "No trash folder configured": "未配置回收站文件夹",
         "Could not delete message": "无法删除邮件",
+        "Could not delete \"%1$s\". Please contact your administrator.": "无法删除“%1$s”。请联系管理员。",
+        "Could not load the message body": "无法加载邮件正文。",
         "Could not archive message": "无法归档邮件",
         "Thread was snoozed": "已延后线程",
         "Could not snooze thread": "无法延后线程",

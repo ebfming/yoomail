@@ -115,12 +115,12 @@ class Provider implements IProvider {
 				}
 
 				return new SearchResultEntry(
-					is_null($from) ? '' : $this->urlGenerator->linkToRoute('mail.avatars.image', [
+					is_null($from) ? '' : $this->urlGenerator->linkToRoute('yoomail.avatars.image', [
 						'email' => $from,
 					]),
 					$message->getSubject(),
 					$subline,
-					$this->urlGenerator->linkToRouteAbsolute('mail.page.thread', [
+					$this->urlGenerator->linkToRouteAbsolute('yoomail.page.thread', [
 						'mailboxId' => $message->getMailboxId(),
 						'id' => $message->getId(),
 					]), // TODO: deep URL

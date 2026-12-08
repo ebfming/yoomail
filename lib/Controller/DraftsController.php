@@ -172,6 +172,7 @@ class DraftsController extends Controller {
 		bool $requestMdn = false,
 		bool $isPgpMime = false): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
+		$this->delegationService->assertAccountAccess($accountId, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 

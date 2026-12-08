@@ -87,12 +87,13 @@ class ContactsIntegration {
 	}
 
 	/**
+	 * @param string $userId
 	 * @param string $email
 	 *
 	 * @return false|null|string
 	 */
-	public function getPhoto(string $email) {
-		$result = $this->contactsManager->search($email, ['EMAIL']);
+	public function getPhoto(string $userId, string $email) {
+		$result = $this->search($userId, $email, ['EMAIL'], true);
 		foreach ($result as $contact) {
 			if (!isset($contact['PHOTO']) || empty($contact['PHOTO'])) {
 				continue;
@@ -188,7 +189,7 @@ class ContactsIntegration {
 		$shareeEnumerationInGroupOnly = $this->config->getAppValue('core', 'shareapi_restrict_user_enumeration_to_group', 'no') === 'yes';
 		$shareeEnumerationFullMatch = $this->config->getAppValue('core', 'shareapi_restrict_user_enumeration_full_match', 'yes') === 'yes';
 		$shareeEnumerationFullMatchDisplayName = $shareeEnumerationFullMatch && $this->config->getAppValue('core', 'shareapi_restrict_user_enumeration_full_match_displayname', 'yes') === 'yes';
-		$shareeEnumerationFullMatchUserId = $shareeEnumerationFullMatch && $this->config->getAppValue('core', 'shareapi_restrict_user_enumeration_full_match_userid', 'yes') === 'yes';
+		$shareeEnumerationFullMatchUserId = $shareeEnumerationFullMatch && $this->config->getAppValue('core', 'shareapi_restrict_user_enumeration_full_match_user_id', 'yes') === 'yes';
 		$shareeEnumerationFullMatchEmail = $shareeEnumerationFullMatch && $this->config->getAppValue('core', 'shareapi_restrict_user_enumeration_full_match_email', 'yes') === 'yes';
 
 		$options = [

@@ -35,7 +35,7 @@ class NewMessagesNotifier implements IEventListener {
 		}
 
 		foreach ($event->getMessages() as $message) {
-			$uri = $this->urlGenerator->linkToOCSRouteAbsolute('mail.messageApi.get', ['id' => $message->getId()]);
+			$uri = $this->urlGenerator->linkToOCSRouteAbsolute('yoomail.messageApi.get', ['id' => $message->getId()]);
 			$this->eventDispatcher->dispatchTyped(new NewMessageReceivedEvent($uri));
 		}
 	}

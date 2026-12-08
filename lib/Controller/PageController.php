@@ -552,7 +552,7 @@ class PageController extends Controller {
 				$value = "$key=" . urlencode($value);
 			});
 		$name = '?' . implode('&', $params);
-		$baseUrl = $this->urlGenerator->linkToRoute('mail.page.mailto');
+		$baseUrl = $this->urlGenerator->linkToRoute('yoomail.page.mailto');
 		return new RedirectResponse($baseUrl . $name);
 	}
 	/**

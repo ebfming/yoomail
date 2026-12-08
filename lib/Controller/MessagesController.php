@@ -469,6 +469,8 @@ class MessagesController extends Controller {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 
+		$this->delegationService->assertMailboxAccess($destFolderId, $this->currentUserId);
+
 		$this->mailManager->moveMessage(
 			$srcAccount,
 			$srcMailbox->getName(),
@@ -508,6 +510,8 @@ class MessagesController extends Controller {
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
+
+		$this->delegationService->assertMailboxAccess($destMailboxId, $this->currentUserId);
 
 		$this->snoozeService->snoozeMessage($message, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
 		$this->delegationService->logDelegatedAction($this->currentUserId, $effectiveUserId, "$this->currentUserId snoozed message <$id> to <$unixTimestamp> on behalf of $effectiveUserId");
@@ -767,10 +771,14 @@ class MessagesController extends Controller {
 
 			return $htmlResponse;
 		} catch (Exception $ex) {
+			$this->logger->error('Could not load message HTML body', [
+				'exception' => $ex,
+				'messageId' => $id,
+			]);
 			return new TemplateResponse(
 				$this->appName,
 				'error',
-				['message' => $ex->getMessage()],
+				['message' => $this->l10n->t('Could not load the message body')],
 				TemplateResponse::RENDER_AS_BLANK,
 				Http::STATUS_INTERNAL_SERVER_ERROR
 			);
@@ -1126,7 +1134,7 @@ class MessagesController extends Controller {
 			]);
 
 			return \OCA\YooMail\Http\JsonResponse::error(
-				$this->l10n->t('Could not delete "%1$s". Reason: %2$s. Please contact your administrator.', [$subject, $e->getMessage()]),
+				$this->l10n->t('Could not delete "%1$s". Please contact your administrator.', [$subject]),
 				Http::STATUS_INTERNAL_SERVER_ERROR
 			);
 		}

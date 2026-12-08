@@ -56,7 +56,7 @@ class TransformImageSrc extends HTMLPurifier_AttrTransform {
 
 		// Do not block images attached to the email
 		$url = $this->parser->parse($attr['src']);
-		if ($url->host === Util::getServerHostName() && $url->path === $this->urlGenerator->linkToRoute('mail.proxy.proxy')) {
+		if ($url->host === Util::getServerHostName() && $url->path === $this->urlGenerator->linkToRoute('yoomail.proxy.proxy')) {
 			$attr['data-original-src'] = $attr['src'];
 			$attr['src'] = $this->urlGenerator->imagePath('yoomail', 'blocked-image.png');
 			$attr = $this->setDisplayNone($attr);

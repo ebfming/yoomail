@@ -86,7 +86,7 @@ abstract class MailWidget implements IAPIWidget, IAPIWidgetV2, IIconWidget, IOpt
 	 */
 	#[\Override]
 	public function getUrl(): ?string {
-		return $this->urlGenerator->getAbsoluteURL($this->urlGenerator->linkToRoute('mail.page.index'));
+		return $this->urlGenerator->getAbsoluteURL($this->urlGenerator->linkToRoute('yoomail.page.index'));
 	}
 
 	/**
@@ -147,7 +147,7 @@ abstract class MailWidget implements IAPIWidget, IAPIWidgetV2, IIconWidget, IOpt
 				$firstFrom ? $firstFrom->getLabel() : '',
 				$email->getSubject(),
 				$this->urlGenerator->getAbsoluteURL(
-					$this->urlGenerator->linkToRoute('mail.page.thread', ['mailboxId' => $email->getMailboxId(), 'id' => $email->getId()])
+					$this->urlGenerator->linkToRoute('yoomail.page.thread', ['mailboxId' => $email->getMailboxId(), 'id' => $email->getId()])
 				),
 				$this->urlGenerator->getAbsoluteURL(
 					$this->urlGenerator->linkToRoute('core.GuestAvatar.getAvatar', [
@@ -196,7 +196,7 @@ abstract class MailWidget implements IAPIWidget, IAPIWidgetV2, IIconWidget, IOpt
 			if (empty($accounts)) {
 				$buttons[] = new WidgetButton(
 					WidgetButton::TYPE_SETUP,
-					$this->urlGenerator->linkToRouteAbsolute('mail.page.setup'),
+					$this->urlGenerator->linkToRouteAbsolute('yoomail.page.setup'),
 					$this->l10n->t('Set up an account'),
 				);
 			}

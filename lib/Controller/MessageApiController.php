@@ -305,7 +305,7 @@ class MessageApiController extends OCSController {
 			$json['dkimValid'] = $dkimResult;
 		}
 
-		$json['rawUrl'] = $this->urlGenerator->linkToOCSRouteAbsolute('mail.messageApi.getRaw', ['id' => $id]);
+		$json['rawUrl'] = $this->urlGenerator->linkToOCSRouteAbsolute('yoomail.messageApi.getRaw', ['id' => $id]);
 
 		if (!$loadBody) {
 			/** @var DataResponse<Http::STATUS_PARTIAL_CONTENT, MailMessageApiResponse, array{}> $response */

@@ -29,6 +29,8 @@ use Psr\Log\LoggerInterface;
 class MessageBodyStorage {
 	private const CACHE_VERSION = 2;
 	private const MAX_AGE_SECONDS = 2592000;
+	private const DIR_MODE = 0770;
+	private const FILE_MODE = 0640;
 
 	private string $baseDir;
 
@@ -56,9 +58,11 @@ class MessageBodyStorage {
 	 */
 	public function save(int $accountId, int $mailboxId, Message $message, array $body): void {
 		$dir = $this->mailboxDir($accountId, $mailboxId);
-		if (!is_dir($dir) && !@mkdir($dir, 0770, true)) {
+		if (!is_dir($dir) && !@mkdir($dir, self::DIR_MODE, true)) {
 			return;
 		}
+		@chmod($this->baseDir, self::DIR_MODE);
+		@chmod($dir, self::DIR_MODE);
 		$messageId = (int)$message->getId();
 		$payload = [
 			'meta' => [
@@ -89,6 +93,7 @@ class MessageBodyStorage {
 		if (@file_put_contents($tmp, $content) === false) {
 			return;
 		}
+		@chmod($tmp, self::FILE_MODE);
 		@rename($tmp, $dir . '/' . $messageId . '.json');
 	}
 
@@ -101,6 +106,7 @@ class MessageBodyStorage {
 		if (!is_file($path)) {
 			return null;
 		}
+		@chmod($path, self::FILE_MODE);
 		$content = @file_get_contents($path);
 		if ($content === false) {
 			return null;

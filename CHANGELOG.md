@@ -10,6 +10,23 @@ All releases in this repository currently build on top of upstream
 
 ## [Unreleased]
 
+### Security
+
+- Fixed a delegation authorization gap that allowed delegated users to move
+  or snooze mail into mailboxes belonging to other accounts of the owner.
+- Derive the realtime WebSocket URL from the configured Nextcloud URL instead
+  of the request Host header, preventing token redirection via Host spoofing.
+- Scope contact photo lookups to the current user and respect the configured
+  contact/user enumeration privacy settings.
+- Count `Mail server denied authentication.` as an IMAP authentication failure
+  for rate limiting.
+- Restrict message body cache files to the Nextcloud runtime user and remove
+  cached bodies when an account is deleted.
+- Sign and verify internal realtime channel messages.
+- Use YooMail route names instead of legacy upstream `mail.*` routes.
+- Return generic errors for message deletion and HTML body loading failures.
+- Updated DOMPurify, node-forge and CKEditor to patched versions.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

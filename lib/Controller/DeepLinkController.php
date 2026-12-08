@@ -45,7 +45,11 @@ class DeepLinkController extends Controller {
 	public function open(string $messageId): RedirectResponse {
 		$user = $this->userSession->getUser();
 		if ($user === null) {
-			return new RedirectResponse($this->urlGenerator->linkToRouteAbsolute('core.page.login'));
+			return new RedirectResponse(
+				$this->urlGenerator->linkToRouteAbsolute('core.login.showLoginForm', [
+					'redirect_url' => $this->request->getRequestUri(),
+				])
+			);
 		}
 
 		$userId = $user->getUID();
@@ -56,7 +60,7 @@ class DeepLinkController extends Controller {
 			$cleanedId = $parsed->ids[0] ?? null;
 
 			if ($cleanedId === null) {
-				return new RedirectResponse($this->urlGenerator->linkToRouteAbsolute('mail.page.index', []));
+				return new RedirectResponse($this->urlGenerator->linkToRouteAbsolute('yoomail.page.index', []));
 			}
 
 			$lightAccounts = $this->mailAccountMapper->findByUserId($userId);
@@ -70,9 +74,9 @@ class DeepLinkController extends Controller {
 					$message = $messages[0];
 					$targetId = $message->getId();
 
-					// IMPORTANT FIX: Use 'mail.page.thread' instead of 'mail.page#thread'
+					// Keep the deep link in the app's own route namespace
 					$url = $this->urlGenerator->linkToRouteAbsolute(
-						'mail.page.thread',
+						'yoomail.page.thread',
 						['mailboxId' => $message->getMailboxId(), 'id' => $targetId]
 					);
 
@@ -87,6 +91,6 @@ class DeepLinkController extends Controller {
 		}
 
 		// Fallback
-		return new RedirectResponse($this->urlGenerator->linkToRouteAbsolute('mail.page.index', []));
+		return new RedirectResponse($this->urlGenerator->linkToRouteAbsolute('yoomail.page.index', []));
 	}
 }

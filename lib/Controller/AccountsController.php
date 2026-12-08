@@ -242,6 +242,12 @@ class AccountsController extends Controller {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->currentUserId);
 		$account = $this->accountService->find($effectiveUserId, $id);
 
+		foreach ([$draftsMailboxId, $sentMailboxId, $trashMailboxId, $archiveMailboxId, $snoozeMailboxId, $junkMailboxId] as $mailboxId) {
+			if ($mailboxId !== null) {
+				$this->delegationService->assertMailboxAccess($mailboxId, $this->currentUserId);
+			}
+		}
+
 		$dbAccount = $account->getMailAccount();
 
 		if ($draftsMailboxId !== null) {
@@ -449,6 +455,11 @@ class AccountsController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $id);
 		$previousDraft = null;
 		if ($draftId !== null) {
+			try {
+				$this->delegationService->assertMessageAccess($draftId, $this->currentUserId);
+			} catch (DoesNotExistException $e) {
+				// Nothing to authorise; loading the draft below will fail safely.
+			}
 			try {
 				$previousDraft = $this->mailManager->getMessage($effectiveUserId, $draftId);
 			} catch (ClientException $e) {

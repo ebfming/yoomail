@@ -328,6 +328,10 @@ class RealtimeServer
 
         $type = $payload['type'] ?? '';
         if ($type === 'mailbox-changed' || $type === 'sync-done') {
+            // Re-sign for the channel hop. The channel server is local, but
+            // binding it to localhost is not an authorization boundary on a
+            // shared host. Only the IPC worker can produce this signature.
+            $payload = $this->tokenService->signIpcPayload($payload);
             ChannelClient::publish($type, $payload);
             $this->logger->debug("yoomail-realtime: IPC forwarded {$type} to channel");
         }
@@ -338,6 +342,12 @@ class RealtimeServer
      */
     private function handleChannelEvent(array $payload): void
     {
+        $payload = $this->tokenService->consumeIpcPayload($payload);
+        if ($payload === null) {
+            $this->logger->warning('yoomail-realtime: rejected unsigned channel payload');
+            return;
+        }
+
         $type = (string)($payload['type'] ?? 'mailbox-changed');
         $userId = (string)($payload['userId'] ?? '');
         $accountId = (int)($payload['accountId'] ?? 0);

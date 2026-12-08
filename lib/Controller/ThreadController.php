@@ -87,6 +87,8 @@ class ThreadController extends Controller {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 
+		$this->delegationService->assertMailboxAccess($destMailboxId, $this->currentUserId);
+
 		$threadRootId = $message->getThreadRootId();
 		if ($threadRootId === null) {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
@@ -126,6 +128,8 @@ class ThreadController extends Controller {
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
+
+		$this->delegationService->assertMailboxAccess($destMailboxId, $this->currentUserId);
 
 		$this->snoozeService->snoozeThread($selectedMessage, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
 		$this->delegationService->logDelegatedAction($this->currentUserId, $effectiveUserId, "$this->currentUserId snoozed thread <$id> until <$unixTimestamp> in mailbox <$destMailboxId> on behalf of $effectiveUserId");
@@ -295,7 +299,7 @@ class ThreadController extends Controller {
 			]);
 
 			return YooMailJsonResponse::error(
-				$this->l10n->t('Could not delete "%1$s". Reason: %2$s. Please contact your administrator.', [$subject, $e->getMessage()]),
+				$this->l10n->t('Could not delete "%1$s". Please contact your administrator.', [$subject]),
 				Http::STATUS_INTERNAL_SERVER_ERROR
 			);
 		}
