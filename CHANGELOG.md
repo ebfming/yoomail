@@ -10,11 +10,23 @@ All releases in this repository currently build on top of upstream
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
 ### Fixed
 
 - Persisted newly sent messages into the local Sent cache immediately after a
   successful copy to the IMAP Sent mailbox, instead of waiting for the next
   background or realtime mailbox sync.
+- Reconciled read/unread flag changes made by other clients: IMAP IDLE
+  `FETCH` responses now trigger a mailbox sync, so unread badges clear as soon
+  as the message is read elsewhere.
+- Cleared the top app icon marker once the INBOX unread count reaches zero,
+  including messages read on another device, and reconciled the marker with
+  the current unread state when a page loads.
+- Deduplicated new-mail notifications per message instead of per sync batch,
+  so one email no longer plays the sound or shows the toast multiple times
+  across realtime events, mailbox sync responses, or browser tabs. Initial
+  mailbox syncs also no longer notify for old messages.
 
 ## [0.2.0] - 2026-09-06
 
@@ -80,5 +92,6 @@ All releases in this repository currently build on top of upstream
   as multiple accounts, threading, encryption, S/MIME, and integration with
   Contacts, Calendar, and Files.
 
+[0.3.0]: https://github.com/tigersprite/yoomail/releases/tag/v0.3.0
 [0.2.0]: https://github.com/tigersprite/yoomail/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tigersprite/yoomail/releases/tag/v0.1.0

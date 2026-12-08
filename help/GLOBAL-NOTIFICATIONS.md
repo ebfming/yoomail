@@ -6,7 +6,7 @@
 
 > [中文版本](GLOBAL-NOTIFICATIONS-zh.md)
 
-This document records the current global notification implementation for `b-2026.08.30`.
+This document records the current global notification implementation for `b-2026.12.08`.
 
 ## Scope
 
@@ -22,16 +22,18 @@ This document records the current global notification implementation for `b-2026
 - YooMail toast in the bottom-right corner.
 - Top app icon marker in the Nextcloud header.
 
-The top app icon marker is intentionally a dot marker, not a numeric unread badge. This avoids a second unread-count source of truth and keeps the feature stable.
+The top app icon marker is intentionally a dot marker, not a numeric unread badge. This avoids a second unread-count source of truth and keeps the feature stable. The marker is cleared when the INBOX unread count reaches zero, for example after the message was read on another device, and is reconciled with the current unread state when a page loads.
 
 ## Runtime Design
 
 - `lib/Listener/GlobalNotifierAssetsListener.php` injects `yoomail-site-runtime-v5` on authenticated user pages.
+- The same listener provides the `notification-unread-by-account` initial state (INBOX unread counts per account) so the marker can be reconciled on page load.
 - `webpack.common.js` builds the runtime from `src/global-notifier.js`.
 - The runtime elects one same-origin browser tab as the WebSocket leader.
 - The leader connects to `/apps/yoomail/api/realtime/token`, then opens the configured `wsUrl`.
+- New-mail sound and native notifications are handled only by the leader tab; other tabs only show the broadcast toast, preventing duplicate sounds across tabs.
 - Only realtime payloads for `mailboxRole=inbox` can trigger new-mail notifications.
-- New mail notifications are deduplicated by mailbox/message identifiers for a short time window.
+- New mail notifications are deduplicated per mailbox/message for 24 hours, so multiple tabs, repeated syncs, or multiple notification paths do not notify the same email twice.
 
 ## Cross-Tab Behavior
 

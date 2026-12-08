@@ -9,16 +9,17 @@ namespace OCA\YooMailRealtime;
  *
  * This intentionally does NOT depend on Horde. It is only a "doorbell":
  * it keeps an IDLE connection open and reports when the server signals
- * that a mailbox changed (EXISTS / RECENT / EXPUNGE). It never fetches
+ * that a mailbox changed (EXISTS / RECENT / EXPUNGE / FETCH flags). It never fetches
  * or parses message content — the actual sync is done by reusing the
  * existing Nextcloud Mail synchronization services.
- * @version b-2026.08.21
+ * @version b-2026.12.08
  */
 class ImapIdleClient
 {
     private $socket;
     private int $tagCounter = 0;
     private bool $idleActive = false;
+    private ?string $idleTag = null;
 
     public function __construct(
         private string $host,
@@ -110,6 +111,7 @@ class ImapIdleClient
         $tag = 'A' . str_pad((string)$this->tagCounter, 3, '0', STR_PAD_LEFT);
 
         fwrite($this->socket, "$tag IDLE\r\n");
+        $this->idleTag = $tag;
         $this->idleActive = true;
 
         $start = microtime(true);
@@ -145,8 +147,12 @@ class ImapIdleClient
                 break;
             }
 
-            // Untagged response * n EXISTS / * n RECENT / * n EXPUNGE
-            if (preg_match('/^\* \d+ (EXISTS|RECENT|EXPUNGE)/i', trim($line))) {
+            // Untagged responses that indicate a mailbox change:
+            // - EXISTS / RECENT: new mail or mailbox size change
+            // - EXPUNGE: message deleted
+            // - FETCH: flag changes, e.g. \Seen set by another device.
+            //   This is important for clearing unread badges across clients.
+            if (preg_match('/^\* (?:\d+ (?:EXISTS|RECENT|EXPUNGE|FETCH)|VANISHED)/i', trim($line))) {
                 $this->stopIdle();
                 return trim($line);
             }
@@ -172,8 +178,19 @@ class ImapIdleClient
             return;
         }
         fwrite($this->socket, "DONE\r\n");
-        // Consume the tagged OK for the IDLE command
-        $this->readLine();
+        // Consume untagged responses that may have been queued between the
+        // change and DONE, then the tagged OK for the IDLE command. Reading
+        // only one line here can leave a FETCH line in the buffer and make
+        // the next IDLE start fail.
+        $tagPattern = $this->idleTag !== null
+            ? preg_quote($this->idleTag, '/')
+            : 'A\d+';
+        while (($line = $this->readLine()) !== false) {
+            if (preg_match('/^' . $tagPattern . ' OK/i', trim($line))) {
+                break;
+            }
+        }
+        $this->idleTag = null;
         $this->idleActive = false;
     }
 

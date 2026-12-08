@@ -13,6 +13,7 @@ const SETTINGS_EVENT_KEY = 'yoomail-notification-settings-updated'
 const LEASE_MS = 12000
 const HEARTBEAT_MS = 4000
 const CLAIM_TTL_MS = 20000
+const MESSAGE_CLAIM_TTL_MS = 24 * 60 * 60 * 1000
 const SETTINGS_REFRESH_MS = 30000
 const RECONNECT_DELAY_MS = 5000
 const MAX_RECONNECT_DELAY_MS = 30000
@@ -195,26 +196,115 @@ function setTopAppIconAlert(enabled) {
 	link.classList.toggle('yoomail-app-icon-alert', enabled)
 }
 
+function normalizeUnreadByAccount(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) {
+		return {}
+	}
+
+	const normalized = {}
+	for (const [key, rawCount] of Object.entries(value)) {
+		const count = Number(rawCount)
+		if (!Number.isFinite(count) || count <= 0) {
+			continue
+		}
+		normalized[String(key)] = count
+	}
+
+	return normalized
+}
+
+function readTopAppIconAlert() {
+	const stored = readJson(APP_ICON_ALERT_KEY)
+	return {
+		active: stored?.active === true,
+		unreadByAccount: normalizeUnreadByAccount(stored?.unreadByAccount),
+		updatedAt: Number(stored?.updatedAt || 0),
+	}
+}
+
+function clearTopAppIconAlert() {
+	removeStorage(APP_ICON_ALERT_KEY)
+	setTopAppIconAlert(false)
+}
+
 function persistTopAppIconAlert(enabled) {
-	if (enabled) {
-		writeJson(APP_ICON_ALERT_KEY, {
-			active: true,
-			updatedAt: Date.now(),
-		})
+	if (!enabled) {
+		clearTopAppIconAlert()
 		return
 	}
 
-	removeStorage(APP_ICON_ALERT_KEY)
+	const stored = readTopAppIconAlert()
+	writeJson(APP_ICON_ALERT_KEY, {
+		active: true,
+		unreadByAccount: stored.unreadByAccount,
+		updatedAt: Date.now(),
+	})
+}
+
+function updateTopAppIconUnread(accountId, unread, enable = false) {
+	const stored = readTopAppIconAlert()
+	const unreadByAccount = Object.assign({}, stored.unreadByAccount)
+	const id = accountId == null ? null : String(accountId)
+	const count = Number(unread)
+
+	if (id !== null && Number.isFinite(count)) {
+		if (count > 0) {
+			unreadByAccount[id] = count
+		} else {
+			delete unreadByAccount[id]
+		}
+	}
+
+	const hasUnread = Object.keys(unreadByAccount).length > 0
+	if (!hasUnread) {
+		clearTopAppIconAlert()
+		return
+	}
+
+	const active = enable || stored.active
+	writeJson(APP_ICON_ALERT_KEY, {
+		active,
+		unreadByAccount,
+		updatedAt: Date.now(),
+	})
+	setTopAppIconAlert(active)
 }
 
 function applyTopAppIconAlertFromStorage() {
 	if (isYooMailPage()) {
-		persistTopAppIconAlert(false)
-		setTopAppIconAlert(false)
+		clearTopAppIconAlert()
 		return
 	}
 
-	setTopAppIconAlert(readJson(APP_ICON_ALERT_KEY)?.active === true)
+	setTopAppIconAlert(readTopAppIconAlert().active)
+}
+
+function reconcileTopAppIconFromInitialState() {
+	if (!settings.topAppIconEnabled) {
+		clearTopAppIconAlert()
+		return
+	}
+
+	const initial = loadInitialState('notification-unread-by-account', null)
+	if (initial === null || typeof initial !== 'object') {
+		return
+	}
+
+	const stored = readTopAppIconAlert()
+	const unreadByAccount = normalizeUnreadByAccount(initial)
+	if (Object.keys(unreadByAccount).length === 0) {
+		clearTopAppIconAlert()
+		return
+	}
+
+	// Keep existing counts fresh even when the user already acknowledged the
+	// marker, so a later new-mail event can clear it correctly again.
+	writeJson(APP_ICON_ALERT_KEY, {
+		active: stored.active,
+		unreadByAccount,
+		updatedAt: Date.now(),
+	})
+	setTopAppIconAlert(stored.active)
 }
 
 function watchTopAppIcon() {
@@ -231,10 +321,9 @@ function watchTopAppIcon() {
 	})
 }
 
-function markTopAppIconAlert() {
+function markTopAppIconAlert(accountId, unread) {
 	if (!settings.topAppIconEnabled) {
-		persistTopAppIconAlert(false)
-		setTopAppIconAlert(false)
+		clearTopAppIconAlert()
 		return
 	}
 
@@ -242,8 +331,27 @@ function markTopAppIconAlert() {
 		return
 	}
 
+	if (accountId != null && Number.isFinite(Number(unread))) {
+		updateTopAppIconUnread(accountId, unread, true)
+		return
+	}
+
 	persistTopAppIconAlert(true)
 	setTopAppIconAlert(true)
+}
+
+function markTopAppIconForMessages(accountId, unread, messages) {
+	// The marker is not shown while the user is looking at YooMail, and only
+	// tabs outside YooMail should claim the marker for this message batch.
+	if (!settings.topAppIconEnabled || isYooMailPage()) {
+		return
+	}
+
+	if (claimTopAppIconMessages(messages).length === 0) {
+		return
+	}
+
+	markTopAppIconAlert(accountId, unread)
 }
 
 function removeStorage(key) {
@@ -261,6 +369,9 @@ function writeLeaderLease() {
 	writeJson(LEADER_KEY, {
 		id: TAB_ID,
 		visible: !document.hidden,
+		socketOpen: socket !== null
+			&& typeof WebSocket !== 'undefined'
+			&& socket.readyState === WebSocket.OPEN,
 		expiresAt: Date.now() + LEASE_MS,
 	})
 }
@@ -489,22 +600,32 @@ function handleRealtimePayload(message) {
 		return
 	}
 
-	const messages = normalizeMessages(payload.newMessages, message)
-	setRuntimeDetail('new-messages', messages.length)
-	if (messages.length === 0) {
-		setRuntimeHealth('ignored-empty')
-		return
+	const unread = Number(payload.stats?.unread)
+	const hasUnread = payload.mailboxRole === 'inbox' && Number.isFinite(unread)
+	if (hasUnread) {
+		// Flag-only syncs (e.g. \Seen set by another device) still carry the
+		// current INBOX unread count. Reconcile the marker before the early
+		// return for payloads without new messages.
+		updateTopAppIconUnread(message.accountId, unread, false)
 	}
 
-	if (!claimNewMail(messages)) {
-		setRuntimeHealth('ignored-duplicate')
+	const messages = normalizeMessages(payload.newMessages, message)
+	if (messages.length > 0) {
+		// Keep the marker independent from notification dedup: another tab may
+		// have already claimed the sound/toast for this message.
+		markTopAppIconForMessages(message.accountId, hasUnread ? unread : undefined, messages)
+	}
+
+	const claimedMessages = claimNewMailMessages(messages)
+	setRuntimeDetail('new-messages', claimedMessages.length)
+	if (claimedMessages.length === 0) {
+		setRuntimeHealth(messages.length === 0 ? 'ignored-empty' : 'ignored-duplicate')
 		return
 	}
 
 	setRuntimeHealth('new-mail')
-	markTopAppIconAlert()
-	broadcastNewMail(messages)
-	notifyNewMail(messages)
+	broadcastNewMail(claimedMessages, message.accountId, hasUnread ? unread : undefined)
+	notifyNewMail(claimedMessages)
 }
 
 function normalizeMessages(messages, message) {
@@ -540,9 +661,60 @@ function claimKey(messages) {
 	return `${CLAIM_PREFIX}${hashString(ids.join('|'))}`
 }
 
-function claimNewMail(messages) {
-	if (!Array.isArray(messages) || messages.length === 0) {
+function messageClaimPart(message) {
+	// Prefer the RFC Message-ID because it stays stable across the realtime
+	// payload, the mailbox sync response, and different tabs. It also avoids
+	// dependencies on whether a payload includes mailboxId.
+	const messageId = message?.messageId
+	if (messageId) {
+		return `mid:${messageId}`
+	}
+
+	const mailboxId = message?.mailboxId ?? 'mailbox'
+	const id = message?.databaseId || message?.uid
+	if (id === undefined || id === null || id === '') {
+		return null
+	}
+
+	return `${mailboxId}:${id}`
+}
+
+function claimMessageKey(key, now, ttl) {
+	const memoryExpiresAt = memoryClaims.get(key)
+	if (memoryExpiresAt && memoryExpiresAt > now) {
 		return false
+	}
+
+	const stored = readJson(key)
+	if (stored?.expiresAt && Number(stored.expiresAt) > now) {
+		memoryClaims.set(key, Number(stored.expiresAt))
+		return false
+	}
+
+	if (stored) {
+		removeStorage(key)
+	}
+
+	const expiresAt = now + ttl
+	memoryClaims.set(key, expiresAt)
+	writeJson(key, {
+		tabId: TAB_ID,
+		expiresAt,
+	})
+
+	return true
+}
+
+/**
+ * Claim messages for a specific purpose (notification or app icon marker).
+ *
+ * Deduplication is per message rather than per batch: the same mail can be
+ * seen again in a different batch (WebSocket sync-done, mailbox sync response,
+ * or another tab), and only the first batch should notify the user.
+ */
+function claimMessages(messages, prefix, ttl) {
+	if (!Array.isArray(messages) || messages.length === 0) {
+		return []
 	}
 
 	const now = Date.now()
@@ -552,25 +724,50 @@ function claimNewMail(messages) {
 		}
 	}
 
-	const key = claimKey(messages)
-	const memoryExpiresAt = memoryClaims.get(key)
-	if (memoryExpiresAt && memoryExpiresAt > now) {
-		return false
-	}
+	return messages.filter((message) => {
+		if (!message || typeof message !== 'object') {
+			return false
+		}
 
-	const stored = readJson(key)
-	if (stored?.expiresAt && Number(stored.expiresAt) > now) {
-		return false
-	}
+		const part = messageClaimPart(message)
+		if (part === null) {
+			// Without a stable identifier we cannot deduplicate; still notify.
+			return true
+		}
 
-	const expiresAt = now + CLAIM_TTL_MS
-	memoryClaims.set(key, expiresAt)
-	writeJson(key, {
-		tabId: TAB_ID,
-		expiresAt,
+		return claimMessageKey(`${prefix}${part}`, now, ttl)
 	})
+}
 
-	return true
+function claimNewMailMessages(messages) {
+	return claimMessages(messages, `${CLAIM_PREFIX}message:`, MESSAGE_CLAIM_TTL_MS)
+}
+
+function claimTopAppIconMessages(messages) {
+	return claimMessages(messages, `${CLAIM_PREFIX}app-icon:`, MESSAGE_CLAIM_TTL_MS)
+}
+
+function claimNewMail(messages) {
+	return claimNewMailMessages(messages).length > 0
+}
+
+function cleanupExpiredClaims() {
+	const now = Date.now()
+
+	try {
+		for (let index = window.localStorage.length - 1; index >= 0; index--) {
+			const key = window.localStorage.key(index)
+			if (!key || !key.startsWith(CLAIM_PREFIX)) {
+				continue
+			}
+
+			const stored = readJson(key)
+			if (!stored?.expiresAt || Number(stored.expiresAt) <= now) {
+				removeStorage(key)
+			}
+		}
+	} catch (error) {
+	}
 }
 
 function notificationKey(messages) {
@@ -593,11 +790,13 @@ function rememberVisibleNotification(key) {
 	return true
 }
 
-function broadcastNewMail(messages) {
+function broadcastNewMail(messages, accountId, unread) {
 	diagnostics.lastBroadcastAt = new Date().toISOString()
 	writeJson(NOTIFICATION_KEY, {
 		key: notificationKey(messages),
 		messages,
+		accountId,
+		unread,
 		createdAt: Date.now(),
 	})
 	window.setTimeout(function() {
@@ -618,7 +817,7 @@ function handleBroadcastNewMail(payload) {
 		return
 	}
 
-	markTopAppIconAlert()
+	markTopAppIconAlert(payload.accountId, payload.unread)
 	notifyNewMail(payload.messages, true)
 }
 
@@ -848,15 +1047,18 @@ function init() {
 	window.OCA.YooMailGlobalNotifier = {
 		initialized: true,
 		claimNewMail,
+		claimNewMailMessages,
 		getStatus: function() {
 			return Object.assign({}, diagnostics, {
 				settings,
 				hasEnabledNewMailChannel: hasEnabledNewMailChannel(),
 				leader: currentLeader(),
 				ownsLeader: ownsLeaderLease(),
+				leaderSocketOpen: currentLeader()?.socketOpen === true,
 				socketReadyState: socket?.readyState ?? null,
 				documentHidden: document.hidden,
 				toastHostExists: toastHost !== null,
+				topAppIconAlert: readTopAppIconAlert(),
 			})
 		},
 		testToast: function() {
@@ -911,6 +1113,8 @@ function init() {
 		}
 	})
 
+	cleanupExpiredClaims()
+	reconcileTopAppIconFromInitialState()
 	applyTopAppIconAlertFromStorage()
 	refreshSettings()
 	window.setInterval(refreshSettings, SETTINGS_REFRESH_MS)

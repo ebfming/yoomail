@@ -6,7 +6,7 @@
 
 > [English](GLOBAL-NOTIFICATIONS.md)
 
-本文档记录 `b-2026.08.30` 当前全局通知实现。
+本文档记录 `b-2026.12.08` 当前全局通知实现。
 
 ## 作用范围
 
@@ -22,16 +22,18 @@
 - 右下角 YooMail 弹窗提醒。
 - Nextcloud 顶部 YooMail app 图标点标记。
 
-顶部 app 图标有意只做“点标记”,不做 `1-n` 数字徽章。这样可以避免再维护一套未读数口径,稳定性更好。
+顶部 app 图标有意只做“点标记”,不做 `1-n` 数字徽章。这样可以避免再维护一套未读数口径,稳定性更好。点标记会在 INBOX 未读数归零时自动清除，例如邮件已在其他设备标记为已读；页面加载时也会按当前未读状态校正。
 
 ## 运行时设计
 
 - `lib/Listener/GlobalNotifierAssetsListener.php` 在已登录用户页面注入 `yoomail-site-runtime-v5`。
+- 该监听器同时注入 `notification-unread-by-account` 初始状态（各账号 INBOX 未读数），用于页面加载时校正点标记。
 - `webpack.common.js` 从 `src/global-notifier.js` 构建该运行时。
 - 运行时会在同源浏览器标签中选出一个 WebSocket leader。
 - leader 调用 `/apps/yoomail/api/realtime/token` 获取连接信息,然后连接配置好的 `wsUrl`。
+- 新邮件声音和原生通知只由 leader 标签处理；其他标签只显示广播的 toast，避免多标签重复响铃。
 - 只有 `mailboxRole=inbox` 的实时 payload 会触发新邮件通知。
-- 新邮件通知按 mailbox/message 标识做短时间去重,避免多个标签或重复同步造成重复提醒。
+- 新邮件通知按 mailbox/message 标识做持久去重（24 小时），避免多个标签、重复同步或多条通知链路造成重复提醒。
 
 ## 跨标签行为
 

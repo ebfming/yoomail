@@ -166,36 +166,54 @@
 	}
 
 		function handleNewMail(detail) {
+			const notifierStatus = window.OCA?.YooMailGlobalNotifier?.getStatus?.()
+			const leaderSocketOpen = notifierStatus?.leaderSocketOpen === true
+				|| notifierStatus?.leader?.socketOpen === true
+			const leaderActive = Number(notifierStatus?.leader?.expiresAt || 0) > Date.now()
+			if (notifierStatus?.initialized && !notifierStatus.ownsLeader && leaderActive && leaderSocketOpen) {
+				// Another tab owns a connected realtime leader and will notify
+				// (or broadcast the toast). Avoid a second sound here.
+				return
+			}
+
 			const messages = Array.isArray(detail?.messages) ? detail.messages : []
+			const claimNewMailMessages = window.OCA?.YooMailGlobalNotifier?.claimNewMailMessages
 			const claimNewMail = window.OCA?.YooMailGlobalNotifier?.claimNewMail
-			if (typeof claimNewMail === 'function' && !claimNewMail(messages)) {
-				return
-			}
+			let messagesToNotify = messages
 
-			const dedupedMessages = messages.filter(function(message) {
-				const id = Number(message?.databaseId)
-				if (!Number.isFinite(id)) {
+			if (typeof claimNewMailMessages === 'function') {
+				messagesToNotify = claimNewMailMessages(messages)
+			} else {
+				if (typeof claimNewMail === 'function' && !claimNewMail(messages)) {
+					return
+				}
+
+				// Fallback for pages where the global notifier runtime is unavailable.
+				messagesToNotify = messages.filter(function(message) {
+					const id = Number(message?.databaseId)
+					if (!Number.isFinite(id)) {
+						return true
+					}
+
+					if (recentMessageIds.has(id)) {
+						return false
+					}
+
+					recentMessageIds.set(id, Date.now())
+					window.setTimeout(function() {
+						recentMessageIds.delete(id)
+					}, 20000)
 					return true
-				}
-
-				if (recentMessageIds.has(id)) {
-					return false
-				}
-
-				recentMessageIds.set(id, Date.now())
-				window.setTimeout(function() {
-					recentMessageIds.delete(id)
-				}, 20000)
-				return true
-			})
-			if (dedupedMessages.length === 0) {
+				})
+			}
+			if (messagesToNotify.length === 0) {
 				return
 			}
 
-			const first = dedupedMessages[0]
+			const first = messagesToNotify[0]
 			const sender = first?.from?.[0]?.label || first?.from?.[0]?.email || tOrFallback('Unknown sender')
 			const subject = first?.subject || tOrFallback('(No subject)')
-			const messageCount = dedupedMessages.length
+			const messageCount = messagesToNotify.length
 			const title = messageCount > 1
 				? tOrFallback('You have {count} new emails', { count: messageCount })
 				: tOrFallback('New mail from {sender}', { sender: sender })
@@ -279,8 +297,10 @@
 			}
 
 			if (normalizedMethod === 'POST' && /\/apps\/yoomail\/api\/mailboxes\/\d+\/sync(?:\?|$)/.test(normalizedUrl)) {
+				const parsedBody = parseRequestBody(body)
 				return {
 					type: 'mail-sync',
+					init: parsedBody?.init === true,
 				}
 			}
 
@@ -314,6 +334,12 @@
 			}
 
 			if (meta.type === 'mail-sync' && status === 200) {
+				// An initial sync can return the whole mailbox as "new" relative
+				// to the empty client cache. Those are old messages, not new mail.
+				if (meta.init) {
+					return
+				}
+
 				const messages = readNewMessagesFromPayload(payload)
 				if (messages.length > 0 && messages.some(isInboxMessage)) {
 					handleNewMail({ messages: messages })
